@@ -3350,6 +3350,23 @@ bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockIndex* pin
             pindex->hashSproutAnchor = tree.root();
             // The genesis block contained no JoinSplits
             pindex->hashFinalSproutRoot = pindex->hashSproutAnchor;
+
+            // Anoncoin has every upgrade active from genesis, so the checks
+            // that ConnectBlock runs against `pprev` for Heartwood and NU5
+            // apply to the block at height 1, whose `pprev` is genesis. The
+            // normal path records these roots at the end of ConnectBlock, but
+            // genesis returns here, so record them now. The genesis block has
+            // no shielded outputs, so both trees are still empty.
+            //
+            // Upstream leaves them null because Heartwood and NU5 activate far
+            // above genesis, which is why the `else` branch at the Orchard
+            // check asserts that they are null below those activations.
+            if (consensusParams.NetworkUpgradeActive(pindex->nHeight, Consensus::UPGRADE_HEARTWOOD)) {
+                pindex->hashFinalSaplingRoot = SaplingMerkleTree::empty_root();
+            }
+            if (consensusParams.NetworkUpgradeActive(pindex->nHeight, Consensus::UPGRADE_NU5)) {
+                pindex->hashFinalOrchardRoot = OrchardMerkleFrontier::empty_root();
+            }
         }
         return true;
     }
