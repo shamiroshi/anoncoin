@@ -15,48 +15,57 @@ namespace Consensus {
     /**
      * General information about each funding stream.
      * Ordered by Consensus::FundingStreamIndex.
+     *
+     * Anoncoin has no funding streams: the whole block subsidy goes to the
+     * miner. No network calls AddZIP207FundingStream or AddZIP207LockboxStream,
+     * so every Params::vFundingStreams entry stays nullopt and FSInfo::Value is
+     * never reached. The slots are kept only because they size
+     * vFundingStreams[MAX_FUNDING_STREAMS], and are zero-valued so that
+     * validateFundingStreamInfo below holds for any MAX_MONEY we choose: its
+     * overflow guard requires valueNumerator < INT64_MAX / MAX_MONEY, which a
+     * nonzero numerator would violate at our raised ceiling.
      */
     constexpr struct FSInfo FundingStreamInfo[Consensus::MAX_FUNDING_STREAMS] = {
         {
-            .recipient = "Electric Coin Company",
-            .specification = "https://zips.z.cash/zip-0214",
-            .valueNumerator = 7,
+            .recipient = "Retired slot (FS_ZIP214_BP)",
+            .specification = "",
+            .valueNumerator = 0,
             .valueDenominator = 100,
         },
         {
-            .recipient = "Zcash Foundation",
-            .specification = "https://zips.z.cash/zip-0214",
-            .valueNumerator = 5,
+            .recipient = "Retired slot (FS_ZIP214_ZF)",
+            .specification = "",
+            .valueNumerator = 0,
             .valueDenominator = 100,
         },
         {
-            .recipient = "Major Grants",
-            .specification = "https://zips.z.cash/zip-0214",
-            .valueNumerator = 8,
+            .recipient = "Retired slot (FS_ZIP214_MG)",
+            .specification = "",
+            .valueNumerator = 0,
             .valueDenominator = 100,
         },
         {
-            .recipient = "Zcash Community Grants NU6",
-            .specification = "https://zips.z.cash/zip-0214",
-            .valueNumerator = 8,
+            .recipient = "Retired slot (FS_FPF_ZCG)",
+            .specification = "",
+            .valueNumerator = 0,
             .valueDenominator = 100,
         },
         {
-            .recipient = "Lockbox NU6",
-            .specification = "https://zips.z.cash/zip-0214",
-            .valueNumerator = 12,
+            .recipient = "Retired slot (FS_DEFERRED)",
+            .specification = "",
+            .valueNumerator = 0,
             .valueDenominator = 100,
         },
         {
-            .recipient = "Zcash Community Grants to third halving",
-            .specification = "https://zips.z.cash/zip-0214",
-            .valueNumerator = 8,
+            .recipient = "Retired slot (FS_FPF_ZCG_H3)",
+            .specification = "",
+            .valueNumerator = 0,
             .valueDenominator = 100,
         },
         {
-            .recipient = "Coinholder-Controlled Fund to third halving",
-            .specification = "https://zips.z.cash/zip-0214",
-            .valueNumerator = 12,
+            .recipient = "Retired slot (FS_CCF_H3)",
+            .specification = "",
+            .valueNumerator = 0,
             .valueDenominator = 100,
         }
     };
