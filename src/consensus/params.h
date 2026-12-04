@@ -301,7 +301,15 @@ static_assert(PRE_BLOSSOM_POW_TARGET_SPACING % POST_BLOSSOM_POW_TARGET_SPACING =
 static const int BLOSSOM_POW_TARGET_SPACING_RATIO = PRE_BLOSSOM_POW_TARGET_SPACING / POST_BLOSSOM_POW_TARGET_SPACING;
 static_assert(BLOSSOM_POW_TARGET_SPACING_RATIO * POST_BLOSSOM_POW_TARGET_SPACING == PRE_BLOSSOM_POW_TARGET_SPACING, "Invalid BLOSSOM_POW_TARGET_SPACING_RATIO");
 
-static const unsigned int PRE_BLOSSOM_HALVING_INTERVAL = 840000;
+/**
+ * Anoncoin runs at 75s spacing from genesis, so the effective halving interval
+ * is the post-Blossom one: 420000 * 2 = 840000 blocks, or about two years.
+ * With a 10,000 ANON base subsidy the geometric series totals
+ * 10000 * 840000 * 2 = 16.8e9 ANON, which stays under the 18e9 MAX_MONEY
+ * ceiling that amount.h is pinned to. Widening this interval overshoots that
+ * ceiling and breaks consensus, so the two constants must be changed together.
+ */
+static const unsigned int PRE_BLOSSOM_HALVING_INTERVAL = 420000;
 static const unsigned int PRE_BLOSSOM_REGTEST_HALVING_INTERVAL = 144;
 
 #define POST_BLOSSOM_HALVING_INTERVAL(preBlossomInterval) \

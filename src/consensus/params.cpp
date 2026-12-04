@@ -390,11 +390,17 @@ namespace Consensus {
 
         assert(nHeight >= this->SubsidySlowStartShift());
 
-        // Anoncoin has no halving: once the slow start completes the reward is
-        // flat and perpetual. The Blossom divisor is also dropped, since it only
-        // existed to hold Zcash's emission steady across a block-time change
-        // that Anoncoin does not have -- this chain is 75s from genesis.
-        return nSubsidy;
+        int halvings = this->Halving(nHeight);
+
+        // Force block reward to zero when right shift is undefined.
+        if (halvings >= 64)
+            return 0;
+
+        // The Blossom divisor is dropped: it only existed to hold Zcash's
+        // emission steady across a block-time change that Anoncoin does not
+        // have, since this chain is 75s from genesis. Anoncoin therefore pays
+        // the full 10,000 ANON per block until the first halving.
+        return nSubsidy >> halvings;
     }
 
     std::vector<std::pair<FSInfo, FundingStream>> Params::GetActiveFundingStreams(int nHeight) const
