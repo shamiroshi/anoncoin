@@ -179,7 +179,11 @@ namespace Consensus {
     }
 
     int Params::GetLastFoundersRewardBlockHeight(int nHeight) const {
-        return HalvingHeight(nHeight, 1) - 1;
+        // Anoncoin has no founders reward. Returning 0 makes every
+        // "nHeight <= GetLastFoundersRewardBlockHeight(nHeight)" guard false,
+        // so the coinbase is never required to pay a founders output. Zcash
+        // derived this from the first halving, which Anoncoin does not have.
+        return 0;
     }
 
     int Params::FundingPeriodIndex(int fundingStreamStartHeight, int nHeight) const {
