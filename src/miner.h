@@ -25,6 +25,9 @@ namespace Consensus { struct Params; };
 
 static const bool DEFAULT_GENERATE = false;
 static const int DEFAULT_GENERATE_THREADS = 1;
+// Off by default: an isolated node that mines will build its own fork. Only
+// the node bootstrapping a brand-new chain should turn this on.
+static const bool DEFAULT_MINE_WITHOUT_PEERS = false;
 
 static const bool DEFAULT_PRINTPRIORITY = false;
 
