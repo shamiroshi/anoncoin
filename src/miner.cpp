@@ -6,7 +6,7 @@
 
 #include "miner.h"
 #ifdef ENABLE_MINING
-#include "pow/tromp/equi_miner.h"
+#include "pow/tromp_solver.h"
 #endif
 
 #include "amount.h"
@@ -847,14 +847,21 @@ void static BitcoinMiner(const CChainParams& chainparams)
     unsigned int n = chainparams.GetConsensus().nEquihashN;
     unsigned int k = chainparams.GetConsensus().nEquihashK;
 
-    std::string solver = GetArg("-equihashsolver", "default");
-    assert(solver == "tromp" || solver == "default");
-    // The tromp solver is compiled for fixed WN/WK (see pow/tromp/equi.h) and
-    // would emit solutions that fail consensus under any other parameters.
-    if (solver == "tromp" && !(n == WN && k == WK)) {
+    // The tromp solver is built for this chain's parameters, so it is the
+    // default; the portable solver remains available for cross-checking. A
+    // build whose solver does not match consensus must never use it -- its
+    // solutions would be the wrong length and fail validation.
+    const bool trompUsable = tromp::Supports(n, k);
+    std::string solver = GetArg("-equihashsolver", trompUsable ? "tromp" : "default");
+    if (solver != "tromp" && solver != "default") {
         throw std::runtime_error(
-            strprintf("The tromp solver only supports Equihash<%d,%d>; this chain uses Equihash<%u,%u>. "
-                      "Use -equihashsolver=default.", WN, WK, n, k));
+            strprintf("Unknown -equihashsolver \"%s\"; use \"tromp\" or \"default\".", solver));
+    }
+    if (solver == "tromp" && !trompUsable) {
+        throw std::runtime_error(
+            strprintf("The tromp solver in this build only supports Equihash<%u,%u>; this chain uses "
+                      "Equihash<%u,%u>. Use -equihashsolver=default.",
+                      tromp::SolverN(), tromp::SolverK(), n, k));
     }
     LogPrint("pow", "Using Equihash solver \"%s\" with n = %u, k = %u\n", solver, n, k);
 
@@ -990,14 +997,9 @@ void static BitcoinMiner(const CChainParams& chainparams)
                     return cancelSolver;
                 };
 
-                // TODO: factor this out into a function with the same API for each solver.
                 if (solver == "tromp") {
-                    std::function<void()> incrementRuns = [&]() { ehSolverRuns.increment(); };
-                    std::function<bool(size_t s, const std::vector<uint32_t>&)> checkSolution = [&](size_t s, const std::vector<uint32_t>& index_vector) {
-                        LogPrint("pow", "Checking solution %d\n", s+1);
-                        return validBlock(GetMinimalFromIndices(index_vector, DIGITBITS));
-                    };
-                    equihash_solve(curr_state.inner, incrementRuns, checkSolution);
+                    tromp::Solve(curr_state, validBlock);
+                    ehSolverRuns.increment();
                 } else {
                     try {
                         // If we find a valid block, we rebuild

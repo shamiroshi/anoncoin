@@ -9,12 +9,20 @@
 #include "key_io.h"
 #include "main.h"
 #include "crypto/equihash.h"
+#ifdef ENABLE_MINING
+#include "pow/tromp_solver.h"
+#endif
 
 #include "tinyformat.h"
 #include "util/system.h"
 #include "util/strencodings.h"
+#include "util/time.h"
 
 #include <assert.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include <optional>
 #include <variant>
 
@@ -79,15 +87,46 @@ static CBlock CreateGenesisBlock(uint32_t nTime, const uint256& nNonce, const st
  * Run a node once per network with ANON_MINE_GENESIS=1 to produce the values,
  * then paste them into the CreateGenesisBlock call for that network.
  */
+/** Read an unsigned decimal from the environment, falling back if unset or malformed. */
+static uint32_t GenesisEnvU32(const char* name, uint32_t fallback)
+{
+    const char* v = std::getenv(name);
+    if (v == nullptr || v[0] == '\0') {
+        return fallback;
+    }
+    char* end = nullptr;
+    errno = 0;
+    const unsigned long parsed = std::strtoul(v, &end, 10);
+    if (errno != 0 || end == v || *end != '\0' || parsed > std::numeric_limits<uint32_t>::max()) {
+        printf("ignoring malformed %s=\"%s\"\n", name, v);
+        return fallback;
+    }
+    return static_cast<uint32_t>(parsed);
+}
+
 static void MineGenesisBlock(CBlock& genesis, unsigned int n, unsigned int k, const char* network)
 {
     arith_uint256 hashTarget = arith_uint256().SetCompact(genesis.nBits);
 
+    // At the minimum difficulty only about one solution in 2^13 clears the
+    // target, so this takes thousands of solver runs. Split the nonce space to
+    // use more than one core: N processes with starts 0..N-1 and stride N
+    // between them cover every nonce exactly once.
+    const uint32_t start = GenesisEnvU32("ANON_GENESIS_NONCE_START", 0);
+    const uint32_t stride = std::max<uint32_t>(1, GenesisEnvU32("ANON_GENESIS_NONCE_STRIDE", 1));
+    const bool useTromp = tromp::Supports(n, k);
+
     printf("\n=== mining %s genesis with Equihash<%u,%u> ===\n", network, n, k);
-    printf("target: %s\n", hashTarget.GetHex().c_str());
+    printf("target:   %s\n", hashTarget.GetHex().c_str());
+    printf("solver:   %s\n", useTromp ? "tromp" : "portable");
+    printf("nonces:   start %u, stride %u\n", start, stride);
     fflush(stdout);
 
-    for (uint32_t nNonce = 0; ; nNonce++) {
+    const int64_t began = GetTimeMillis();
+    uint64_t runs = 0;
+    uint64_t solutions = 0;
+
+    for (uint32_t nNonce = start; ; nNonce += stride) {
         genesis.nNonce = ArithToUint256(arith_uint256(nNonce));
         genesis.nSolution.clear();
 
@@ -104,7 +143,8 @@ static void MineGenesisBlock(CBlock& genesis, unsigned int n, unsigned int k, co
 
         bool found = false;
         std::function<bool(std::vector<unsigned char>)> validBlock =
-            [&genesis, &hashTarget, &found](std::vector<unsigned char> soln) {
+            [&genesis, &hashTarget, &found, &solutions](std::vector<unsigned char> soln) {
+                solutions++;
                 genesis.nSolution = soln;
                 if (UintToArith256(genesis.GetHash()) > hashTarget) {
                     return false;
@@ -112,7 +152,13 @@ static void MineGenesisBlock(CBlock& genesis, unsigned int n, unsigned int k, co
                 found = true;
                 return true;
             };
-        EhOptimisedSolveUncancellable(n, k, curr_state, validBlock);
+
+        if (useTromp) {
+            tromp::Solve(curr_state, validBlock);
+        } else {
+            EhOptimisedSolveUncancellable(n, k, curr_state, validBlock);
+        }
+        runs++;
 
         if (found) {
             printf("\n--- %s genesis found ---\n", network);
@@ -121,12 +167,17 @@ static void MineGenesisBlock(CBlock& genesis, unsigned int n, unsigned int k, co
             printf("nSolution = ParseHex(\"%s\")\n", HexStr(genesis.nSolution).c_str());
             printf("hash      = uint256S(\"0x%s\")\n", genesis.GetHash().GetHex().c_str());
             printf("merkle    = uint256S(\"0x%s\")\n", genesis.hashMerkleRoot.GetHex().c_str());
+            printf("found after %llu runs, %llu solutions, %.0fs\n",
+                   (unsigned long long)runs, (unsigned long long)solutions,
+                   (GetTimeMillis() - began) / 1000.0);
             fflush(stdout);
             return;
         }
 
-        if (nNonce % 50 == 0) {
-            printf("  tried %u nonces...\n", nNonce);
+        if (runs % 25 == 0) {
+            const double secs = std::max(1.0, (GetTimeMillis() - began) / 1000.0);
+            printf("  %llu runs, %llu solutions, %.2f runs/s, at nonce %u\n",
+                   (unsigned long long)runs, (unsigned long long)solutions, runs / secs, nNonce);
             fflush(stdout);
         }
     }

@@ -38,8 +38,14 @@ typedef std::atomic<u32> au32;
 typedef u32 au32;
 #endif
 
+// RESTBITS trades memory for bucket collisions and is parameter-specific: the
+// branches below implement 200,9 at 4/8/9 bits and 144,5 at 4 only.
 #ifndef RESTBITS
+#if WN == 144
+#define RESTBITS	4
+#else
 #define RESTBITS	8
+#endif
 #endif
 
 // 2_log of number of buckets

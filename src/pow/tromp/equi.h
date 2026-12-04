@@ -21,13 +21,17 @@ typedef uint32_t u32;
 typedef unsigned char uchar;
 
 // algorithm parameters, prefixed with W to reduce include file conflicts
+//
+// Anoncoin mines Equihash<144,5>, so the solver is built for those parameters
+// rather than Zcash's <200,9>. The dispatch sites further down (getxhash0/1
+// and the digit rounds) implement 144,5 at RESTBITS=4 only.
 
 #ifndef WN
-#define WN	200
+#define WN	144
 #endif
 
 #ifndef WK
-#define WK	9
+#define WK	5
 #endif
 
 #define NDIGITS		(WK+1)
