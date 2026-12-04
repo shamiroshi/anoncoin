@@ -370,13 +370,14 @@ public:
         consensus.nFutureTimestampSoftForkHeight = consensus.vUpgrades[Consensus::UPGRADE_BLOSSOM].nActivationHeight + 6;
 
         // The best chain should have at least this much work.
-        consensus.nMinimumChainWork = uint256S("000000000000000000000000000000000000000000000000000000263c0984a2");
+        consensus.nMinimumChainWork = uint256S("0x00");
 
-        pchMessageStart[0] = 0xfa;
-        pchMessageStart[1] = 0x1a;
-        pchMessageStart[2] = 0xf9;
-        pchMessageStart[3] = 0xbf;
-        nDefaultPort = 18233;
+        // "ANOT": Anoncoin testnet.
+        pchMessageStart[0] = 0x41;
+        pchMessageStart[1] = 0x4e;
+        pchMessageStart[2] = 0x4f;
+        pchMessageStart[3] = 0x54;
+        nDefaultPort = 19233;
         nPruneAfterHeight = 1000;
 
         genesis = CreateGenesisBlock(
@@ -388,13 +389,9 @@ public:
         assert(consensus.hashGenesisBlock == uint256S("0x05a60a92d99d85997cce3b87616c089f6124d7342af37106edc76126334a2c38"));
         assert(genesis.hashMerkleRoot == uint256S("0xc4eaa58879081de3c24a7b117ed2b28300e7ec4c4c1dff1d3f1268b7857a4ddb"));
 
+        // TODO: point these at real Anoncoin testnet seed infrastructure.
         vFixedSeeds.clear();
         vSeeds.clear();
-        vSeeds.push_back(CDNSSeedData("z.cash", "dnsseed.testnet.z.cash")); // Zcash
-        vSeeds.push_back(CDNSSeedData("zfnd.org", "testnet.seeder.zfnd.org")); // Zcash Foundation
-        vSeeds.push_back(CDNSSeedData("yolo.money", "testnet.is.yolo.money")); // gtank
-
-        vFixedSeeds = std::vector<SeedSpec6>(pnSeed6_test, pnSeed6_test + ARRAYLEN(pnSeed6_test));
 
         fMiningRequiresPeers = true;
         fDefaultConsistencyChecks = false;
@@ -403,24 +400,21 @@ public:
         fTestnetToBeDeprecatedFieldRPC = true;
 
 
+        // Anoncoin testnet has no history to checkpoint yet; genesis only.
         checkpointData = (CCheckpointData) {
             boost::assign::map_list_of
-            (0, consensus.hashGenesisBlock)
-            (38000, uint256S("0x001e9a2d2e2892b88e9998cf7b079b41d59dd085423a921fe8386cecc42287b8")),
-            1486897419,  // * UNIX timestamp of last checkpoint block
-            47163,       // * total number of transactions between genesis and last checkpoint
-            715          //   total number of tx / (checkpoint block height / (24 * 24))
+            (0, consensus.hashGenesisBlock),
+            0,           // * UNIX timestamp of last checkpoint block
+            0,           // * total number of transactions between genesis and last checkpoint
+            0            // * estimated number of transactions per day after checkpoint
         };
 
-        // Hardcoded fallback value for the Sprout shielded value pool balance
-        // for nodes that have not reindexed since the introduction of monitoring
-        // in #2795.
-        nSproutValuePoolCheckpointHeight = 440329;
-        nSproutValuePoolCheckpointBalance = 40000029096803;
+        // Anoncoin testnet has no Sprout history to fall back on.
+        nSproutValuePoolCheckpointHeight = 0;
+        nSproutValuePoolCheckpointBalance = 0;
         fZIP209Enabled = true;
-        hashSproutValuePoolCheckpointBlock = uint256S("000a95d08ba5dcbabe881fc6471d11807bcca7df5f1795c99f3ec4580db4279b");
+        hashSproutValuePoolCheckpointBlock.SetNull();
 
-        // Chain supply checkpoint at NU6.1 activation (height 3536500).
         // Anoncoin testnet starts from its own genesis; supply is tracked from height 0.
         nChainSupplyCheckpointHeight = 0;
         nChainSupplyCheckpointTotalSupply = 0;
