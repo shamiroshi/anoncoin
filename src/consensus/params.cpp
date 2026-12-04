@@ -369,7 +369,7 @@ namespace Consensus {
 
     CAmount Params::GetBlockSubsidy(int nHeight) const
     {
-        CAmount nSubsidy = 12.5 * COIN;
+        CAmount nSubsidy = 10000 * COIN;
 
         // Mining slow start
         // The subsidy is ramped up linearly, skipping the middle payout of
@@ -386,24 +386,11 @@ namespace Consensus {
 
         assert(nHeight >= this->SubsidySlowStartShift());
 
-        int halvings = this->Halving(nHeight);
-
-        // Force block reward to zero when right shift is undefined.
-        if (halvings >= 64)
-            return 0;
-
-        // zip208
-        // BlockSubsidy(height) :=
-        // SlowStartRate · height, if height < SlowStartInterval / 2
-        // SlowStartRate · (height + 1), if SlowStartInterval / 2 ≤ height and height < SlowStartInterval
-        // floor(MaxBlockSubsidy / 2^Halving(height)), if SlowStartInterval ≤ height and not IsBlossomActivated(height)
-        // floor(MaxBlockSubsidy / (BlossomPoWTargetSpacingRatio · 2^Halving(height))), otherwise
-        if (this->NetworkUpgradeActive(nHeight, Consensus::UPGRADE_BLOSSOM)) {
-            return (nSubsidy / Consensus::BLOSSOM_POW_TARGET_SPACING_RATIO) >> halvings;
-        } else {
-            // Subsidy is cut in half every 840,000 blocks which will occur approximately every 4 years.
-            return nSubsidy >> halvings;
-        }
+        // Anoncoin has no halving: once the slow start completes the reward is
+        // flat and perpetual. The Blossom divisor is also dropped, since it only
+        // existed to hold Zcash's emission steady across a block-time change
+        // that Anoncoin does not have -- this chain is 75s from genesis.
+        return nSubsidy;
     }
 
     std::vector<std::pair<FSInfo, FundingStream>> Params::GetActiveFundingStreams(int nHeight) const

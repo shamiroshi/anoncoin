@@ -29,7 +29,13 @@ extern const std::string MINOR_CURRENCY_UNIT;
  * critical; in unusual circumstances like a(nother) overflow bug that allowed
  * for the creation of coins out of thin air modification could lead to a fork.
  * */
-static const CAmount MAX_MONEY = 21000000 * COIN;
+/**
+ * Anoncoin emits a flat 10,000 ANON per block forever, so there is no supply
+ * cap to derive this from. It is instead set as high as the 8-decimal CAmount
+ * representation allows: 90e9 * COIN is 9e18 zatoshi, just under the int64 max
+ * of ~9.223e18. At ~4.2e9 ANON/year that leaves roughly 21 years of headroom.
+ */
+static const CAmount MAX_MONEY = 90000000000LL * COIN;
 inline bool MoneyRange(const CAmount& nValue) { return (nValue >= 0 && nValue <= MAX_MONEY); }
 inline bool MoneyDeltaRange(const CAmount& nValue) { return (nValue >= -MAX_MONEY && nValue <= MAX_MONEY); }
 
