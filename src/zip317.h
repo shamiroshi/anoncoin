@@ -19,7 +19,11 @@ static const size_t P2PKH_STANDARD_INPUT_SIZE = 150;
 static const size_t P2PKH_STANDARD_OUTPUT_SIZE = 34;
 
 // Constants for block template construction.
-static const int64_t WEIGHT_RATIO_SCALE = INT64_C(10000000000000000);
+// Must stay above MAX_MONEY so that GetWeightRatio() cannot round to zero;
+// Anoncoin's larger MAX_MONEY forces this above Zcash's original 1e16. The
+// products below remain in range: 3 * SCALE fits in int64, and the int128
+// numerator SCALE * MAX_MONEY is ~3.6e36.
+static const int64_t WEIGHT_RATIO_SCALE = INT64_C(2000000000000000000);
 static const int64_t WEIGHT_RATIO_CAP = 4;
 static const size_t DEFAULT_BLOCK_UNPAID_ACTION_LIMIT = 0;
 

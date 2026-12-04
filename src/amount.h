@@ -30,12 +30,14 @@ extern const std::string MINOR_CURRENCY_UNIT;
  * for the creation of coins out of thin air modification could lead to a fork.
  * */
 /**
- * Anoncoin emits a flat 10,000 ANON per block forever, so there is no supply
- * cap to derive this from. It is instead set as high as the 8-decimal CAmount
- * representation allows: 90e9 * COIN is 9e18 zatoshi, just under the int64 max
- * of ~9.223e18. At ~4.2e9 ANON/year that leaves roughly 21 years of headroom.
+ * Anoncoin has no halving, so this is not derived from a supply schedule. The
+ * ceiling is instead forced by main.cpp, which sums the transparent, Sprout,
+ * Sapling, Orchard and lockbox pools into one CAmount and so requires
+ * MAX_MONEY <= INT64_MAX / 5 (~1.8446744e18 zatoshi). 18e9 * COIN is the
+ * largest round value under that bound, and WEIGHT_RATIO_SCALE in zip317.h is
+ * raised to stay above it.
  */
-static const CAmount MAX_MONEY = 90000000000LL * COIN;
+static const CAmount MAX_MONEY = 18000000000LL * COIN;
 inline bool MoneyRange(const CAmount& nValue) { return (nValue >= 0 && nValue <= MAX_MONEY); }
 inline bool MoneyDeltaRange(const CAmount& nValue) { return (nValue >= -MAX_MONEY && nValue <= MAX_MONEY); }
 
