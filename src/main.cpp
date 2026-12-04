@@ -3949,9 +3949,17 @@ bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockIndex* pin
                         REJECT_INVALID, "turnstile-violation-total");
                 }
 
-                static_assert(MAX_MONEY <= std::numeric_limits<CAmount>::max() / 5, "sum of five MoneyRange CAmounts must fit in CAmount");
-                const CAmount expected_total_supply = transparent_supply + sprout_supply + sapling_supply + orchard_supply + lockbox_supply;
-                if (expected_total_supply != total_supply) {
+                // Anoncoin's MAX_MONEY (90e9 ANON = 9e18 zat) is above
+                // INT64_MAX / 5, so five MoneyRange CAmounts no longer sum
+                // within a CAmount. Each pool balance has been range-checked
+                // individually above, but a corrupt or hostile block index
+                // could still present five independently valid balances whose
+                // sum overflows, which would be undefined behaviour. The sum
+                // is therefore taken in int128_t, where it cannot overflow.
+                static_assert(int128_t {MAX_MONEY} * 5 / 5 == MAX_MONEY, "sum of five MoneyRange CAmounts must fit in int128_t");
+                const int128_t expected_total_supply =
+                    int128_t {transparent_supply} + sprout_supply + sapling_supply + orchard_supply + lockbox_supply;
+                if (expected_total_supply != int128_t {total_supply}) {
                     return AbortNode(
                         state,
                         strprintf("%s: chain total supply does not match sum of pool balances at height %d (sprout=%d, sapling=%d, orchard=%d, lockbox=%d, transparent=%d, total=%d)", __func__,
@@ -4082,7 +4090,14 @@ bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockIndex* pin
         return state.DoS(100, error("%s: coinbase output value out of range at height %d", __func__, pindex->nHeight),
             REJECT_INVALID, "bad-cb-output-value-out-of-range");
     }
-    CAmount cbTotalInputValue = consensusParams.GetBlockSubsidy(pindex->nHeight) + nFees;
+    // The mandatory premine is additional to the block subsidy, so the
+    // coinbase of the block at Consensus::PREMINE_HEIGHT may spend both. That
+    // the premine actually reaches the premine script is checked separately,
+    // in ContextualCheckBlock.
+    CAmount cbTotalInputValue =
+        consensusParams.GetBlockSubsidy(pindex->nHeight) +
+        consensusParams.GetPremineAmount(pindex->nHeight) +
+        nFees;
     if (!MoneyRange(cbTotalInputValue)) {
         return state.DoS(100, error("%s: coinbase input value out of range at height %d", __func__, pindex->nHeight),
             REJECT_INVALID, "bad-cb-input-value-out-of-range");
@@ -5972,6 +5987,38 @@ bool ContextualCheckBlock(
         if (!found) {
             return state.DoS(100, error("%s: founders reward missing", __func__),
                              REJECT_INVALID, "cb-no-founders-reward");
+        }
+    }
+
+    // ANONCOIN PREMINE. The coinbase of the block at Consensus::PREMINE_HEIGHT
+    // must pay exactly Consensus::PREMINE_AMOUNT to the premine script, over
+    // and above that block's ordinary subsidy. A block at that height which
+    // does not is invalid, so the premine does not depend on the goodwill of
+    // whoever mines it. This mirrors how Zcash enforced the founders reward.
+    //
+    // The total paid to the script is what is checked, not the number of
+    // outputs: librustzcash refuses to deserialize a transparent output above
+    // 21,000,000 ANON (see Consensus::MAX_TRANSPARENT_OUTPUT), so the premine
+    // must arrive as several outputs and consensus should not pin their shape.
+    const CAmount premineRequired = consensusParams.GetPremineAmount(nHeight);
+    if (premineRequired > 0) {
+        const CScript premineScript = chainparams.GetPremineScript();
+        CAmount preminePaid = 0;
+        for (const CTxOut& output : block.vtx[0].vout) {
+            if (output.scriptPubKey == premineScript) {
+                preminePaid += output.nValue;
+                if (!MoneyRange(preminePaid)) {
+                    return state.DoS(100, error("%s: premine total out of range at height %d", __func__, nHeight),
+                                     REJECT_INVALID, "cb-premine-mismatch");
+                }
+            }
+        }
+
+        if (preminePaid != premineRequired) {
+            return state.DoS(100,
+                error("%s: premine paid %d to the premine script at height %d, expected exactly %d", __func__,
+                      preminePaid, nHeight, premineRequired),
+                REJECT_INVALID, "cb-premine-mismatch");
         }
     }
 

@@ -8,103 +8,130 @@
 
 #include "test/test_bitcoin.h"
 
+#include <algorithm>
+
 #include <boost/signals2/signal.hpp>
 #include <boost/test/unit_test.hpp>
 
 
 BOOST_FIXTURE_TEST_SUITE(main_tests, TestingSetup)
 
-const CAmount INITIAL_SUBSIDY = 12.5 * COIN;
+/** Epoch 1's reward. There is no slow start, so block 1 already pays this. */
+const CAmount INITIAL_SUBSIDY = 250000 * COIN;
 
-static int GetTotalHalvings(const Consensus::Params& consensusParams) {
-    // This assumes that BLOSSOM_POW_TARGET_SPACING_RATIO == 2
-    // and treats blossom activation as a halving event
-    return consensusParams.vUpgrades[Consensus::UPGRADE_BLOSSOM].nActivationHeight == Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT ? 64 : 65;
-}
-
-static void TestBlockSubsidyHalvings(const Consensus::Params& consensusParams)
-{
-    bool blossomActive = false;
-    int blossomActivationHeight = consensusParams.vUpgrades[Consensus::UPGRADE_BLOSSOM].nActivationHeight;
-    int nHeight = consensusParams.nSubsidySlowStartInterval;
-    BOOST_CHECK_EQUAL(consensusParams.GetBlockSubsidy(nHeight), INITIAL_SUBSIDY);
-    CAmount nPreviousSubsidy = INITIAL_SUBSIDY;
-    for (int nHalvings = 1; nHalvings < GetTotalHalvings(consensusParams); nHalvings++) {
-        if (blossomActive) {
-            if (nHeight == blossomActivationHeight) {
-                int preBlossomHeight = (nHalvings - 1) * consensusParams.nPreBlossomSubsidyHalvingInterval + consensusParams.SubsidySlowStartShift();
-                nHeight += (preBlossomHeight - blossomActivationHeight) * Consensus::BLOSSOM_POW_TARGET_SPACING_RATIO;
-            } else {
-                nHeight += consensusParams.nPostBlossomSubsidyHalvingInterval;
-            }
-        } else {
-            nHeight = nHalvings * consensusParams.nPreBlossomSubsidyHalvingInterval + consensusParams.SubsidySlowStartShift();
-            if (consensusParams.NetworkUpgradeActive(nHeight, Consensus::UPGRADE_BLOSSOM)) {
-                nHeight = blossomActivationHeight;
-                blossomActive = true;
-            }
-        }
-        BOOST_CHECK_EQUAL(consensusParams.GetBlockSubsidy(nHeight - 1), nPreviousSubsidy);
-        CAmount nSubsidy = consensusParams.GetBlockSubsidy(nHeight);
-        BOOST_CHECK(nSubsidy <= INITIAL_SUBSIDY);
-        BOOST_CHECK_EQUAL(nSubsidy, nPreviousSubsidy / 2);
-        nPreviousSubsidy = nSubsidy;
-    }
-    BOOST_CHECK_EQUAL(consensusParams.GetBlockSubsidy(nHeight), 0);
-}
-
-static void TestBlockSubsidyHalvings(int nSubsidySlowStartInterval, int nPreBlossomSubsidyHalvingInterval, int blossomActivationHeight)
-{
-    Consensus::Params consensusParams;
-    consensusParams.nSubsidySlowStartInterval = nSubsidySlowStartInterval;
-    consensusParams.nPreBlossomSubsidyHalvingInterval = nPreBlossomSubsidyHalvingInterval;
-    consensusParams.nPostBlossomSubsidyHalvingInterval = nPreBlossomSubsidyHalvingInterval * Consensus::BLOSSOM_POW_TARGET_SPACING_RATIO;
-    consensusParams.vUpgrades[Consensus::UPGRADE_BLOSSOM].nActivationHeight = blossomActivationHeight;
-    TestBlockSubsidyHalvings(consensusParams);
-}
+/**
+ * The emission curve, pinned height by height. The boundary pairs (83,999 vs
+ * 84,000 and so on) are the point of this table: an off-by-one in the epoch
+ * arithmetic is a consensus break.
+ */
+static const struct { int nHeight; CAmount nRewardCoins; } EMISSION_SCHEDULE[] = {
+    {          0,      0 },  // genesis: its coinbase is zero-valued and baked in
+    {          1, 250000 },  // epoch 1 starts paying in full immediately
+    {      83999, 250000 },
+    {      84000, 125000 },  // epoch 2
+    {     167999, 125000 },
+    {     168000,  62500 },  // epoch 3
+    {     251999,  62500 },
+    {     252000,  31250 },  // epoch 4
+    {     335999,  31250 },
+    {     336000,  15625 },  // epoch 5
+    {     419999,  15625 },
+    {     420000,  10000 },  // the flat tail begins, and never ends
+    {     420001,  10000 },
+    {    1000000,  10000 },
+    {   50000000,  10000 },
+    { 2000000000,  10000 },  // still 10,000 near the top of a 32-bit height
+};
 
 BOOST_AUTO_TEST_CASE(block_subsidy_test)
 {
-    TestBlockSubsidyHalvings(Params(CBaseChainParams::MAIN).GetConsensus()); // As in main
-    TestBlockSubsidyHalvings(20000, Consensus::PRE_BLOSSOM_HALVING_INTERVAL, Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT); // Pre-Blossom
-    TestBlockSubsidyHalvings(50, 150, 80); // As in regtest
-    TestBlockSubsidyHalvings(500, 1000, 900); // Just another interval
-    TestBlockSubsidyHalvings(500, 1000, 3000); // Multiple halvings before Blossom activation
+    // The schedule is a property of Anoncoin rather than of a network, so all
+    // three networks must agree on it.
+    for (auto network : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST}) {
+        const Consensus::Params& consensusParams = Params(network).GetConsensus();
+        for (auto entry : EMISSION_SCHEDULE) {
+            BOOST_CHECK_EQUAL(consensusParams.GetBlockSubsidy(entry.nHeight), entry.nRewardCoins * COIN);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(halving_index_test)
+{
+    const Consensus::Params& consensusParams = Params(CBaseChainParams::MAIN).GetConsensus();
+
+    // Each epoch halves exactly once, and each boundary is sharp.
+    for (int epoch = 1; epoch <= Consensus::SUBSIDY_EPOCH_COUNT; epoch++) {
+        int firstHeight = (epoch - 1) * Consensus::SUBSIDY_EPOCH_LENGTH;
+        int lastHeight = firstHeight + Consensus::SUBSIDY_EPOCH_LENGTH - 1;
+        BOOST_CHECK_EQUAL(consensusParams.Halving(std::max(firstHeight, 1)), epoch - 1);
+        BOOST_CHECK_EQUAL(consensusParams.Halving(lastHeight), epoch - 1);
+        BOOST_CHECK_EQUAL(consensusParams.HalvingHeight(lastHeight, epoch), firstHeight + Consensus::SUBSIDY_EPOCH_LENGTH);
+    }
+
+    // The index saturates: there is no sixth halving, ever.
+    BOOST_CHECK_EQUAL(consensusParams.Halving(Consensus::SUBSIDY_TAIL_HEIGHT), Consensus::SUBSIDY_EPOCH_COUNT);
+    BOOST_CHECK_EQUAL(consensusParams.Halving(50000000), Consensus::SUBSIDY_EPOCH_COUNT);
+    BOOST_CHECK_EQUAL(consensusParams.Halving(0), 0);
+}
+
+BOOST_AUTO_TEST_CASE(premine_test)
+{
+    for (auto network : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST}) {
+        const CChainParams& params = Params(network);
+        const Consensus::Params& consensusParams = params.GetConsensus();
+
+        // The premine is payable at exactly one height, and nowhere else.
+        BOOST_CHECK_EQUAL(consensusParams.GetPremineAmount(0), 0);
+        BOOST_CHECK_EQUAL(consensusParams.GetPremineAmount(1), Consensus::PREMINE_AMOUNT);
+        BOOST_CHECK_EQUAL(consensusParams.GetPremineAmount(2), 0);
+        BOOST_CHECK_EQUAL(consensusParams.GetPremineAmount(Consensus::SUBSIDY_TAIL_HEIGHT), 0);
+
+        // Block 1 therefore spends 1,000,250,000 ANON in total.
+        BOOST_CHECK_EQUAL(
+            consensusParams.GetBlockSubsidy(1) + consensusParams.GetPremineAmount(1),
+            1000250000LL * COIN);
+
+        // The destination decodes, and is the same script on every network.
+        BOOST_CHECK(!params.GetPremineScript().empty());
+        BOOST_CHECK(params.GetPremineScript() == Params(CBaseChainParams::MAIN).GetPremineScript());
+    }
+
+    // Each output of the split must be deserializable by librustzcash.
+    BOOST_CHECK(Consensus::PREMINE_OUTPUT_AMOUNT <= Consensus::MAX_TRANSPARENT_OUTPUT);
+    BOOST_CHECK_EQUAL(
+        Consensus::PREMINE_OUTPUT_AMOUNT * Consensus::PREMINE_OUTPUT_COUNT,
+        Consensus::PREMINE_AMOUNT);
 }
 
 BOOST_AUTO_TEST_CASE(subsidy_limit_test)
 {
     const Consensus::Params& consensusParams = Params(CBaseChainParams::MAIN).GetConsensus();
 
+    // Sum the whole decaying part of the curve: heights 0 through 419,999.
     CAmount nSum = 0;
-    int nHeight = 0;
-    // Mining slow start
-    for (; nHeight < consensusParams.nSubsidySlowStartInterval; nHeight++) {
+    for (int nHeight = 0; nHeight < Consensus::SUBSIDY_TAIL_HEIGHT; nHeight++) {
         CAmount nSubsidy = consensusParams.GetBlockSubsidy(nHeight);
         BOOST_CHECK(nSubsidy <= INITIAL_SUBSIDY);
         nSum += nSubsidy;
         BOOST_CHECK(MoneyRange(nSum));
     }
-    BOOST_CHECK_EQUAL(nSum, 12500000000000ULL);
 
-    // Regular mining
-    CAmount nSubsidy;
-    do {
-        nSubsidy = consensusParams.GetBlockSubsidy(nHeight);
-        BOOST_CHECK(nSubsidy <= INITIAL_SUBSIDY);
-        nSum += nSubsidy;
-        BOOST_ASSERT(MoneyRange(nSum));
-        ++nHeight;
-    } while (nSubsidy > 0);
+    // 84,000 * (250,000 + 125,000 + 62,500 + 31,250 + 15,625), less the
+    // 250,000 that height 0 does not pay.
+    BOOST_CHECK_EQUAL(nSum, 40687250000LL * COIN);
 
-    // Changing the block interval from 10 to 2.5 minutes causes truncation
-    // effects to occur earlier (from the 9th halving interval instead of the
-    // 11th), decreasing the total monetary supply by 0.0693 ZEC.
-    // BOOST_CHECK_EQUAL(nSum, 2099999997690000ULL);
-    // Reducing the interval further to 1.25 minutes has a similar effect,
-    // decreasing the total monetary supply by another 0.09240 ZEC.
-    // BOOST_CHECK_EQUAL(nSum, 2099999990760000ULL);
-    BOOST_CHECK_EQUAL(nSum, 2099999981520000LL);
+    // Year one, including the premine.
+    const CAmount yearOne = nSum + consensusParams.GetPremineAmount(Consensus::PREMINE_HEIGHT);
+    BOOST_CHECK_EQUAL(yearOne, 41687250000LL * COIN);
+    BOOST_CHECK(MoneyRange(yearOne));
+
+    // The tail is perpetual, so there is no convergent total supply: MAX_MONEY
+    // is a representability limit and the chain will reach it. Pin how long
+    // that takes, because it is the deadline for a hard fork.
+    const int64_t blocksPerYear = (365LL * 24 * 60 * 60) / Consensus::POST_BLOSSOM_POW_TARGET_SPACING;
+    const CAmount tailPerYear = Consensus::TAIL_BLOCK_SUBSIDY * blocksPerYear;
+    const int64_t yearsOfHeadroom = (MAX_MONEY - yearOne) / tailPerYear;
+    BOOST_CHECK_EQUAL(yearsOfHeadroom, 11);
 }
 
 bool ReturnFalse() { return false; }

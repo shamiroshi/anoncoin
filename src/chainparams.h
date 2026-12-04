@@ -146,6 +146,11 @@ public:
     std::string GetFoundersRewardAddressAtHeight(int height) const;
     CScript GetFoundersRewardScriptAtHeight(int height) const;
     std::string GetFoundersRewardAddressAtIndex(int i) const;
+    /**
+     * The script the mandatory premine must pay, derived from
+     * Consensus::PREMINE_ADDRESS. Identical on all three networks.
+     */
+    CScript GetPremineScript() const;
     /** Enforce coinbase consensus rule in regtest mode */
     void SetRegTestCoinbaseMustBeShielded() { consensus.fCoinbaseMustBeShielded = true; }
 protected:

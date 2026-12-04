@@ -156,6 +156,24 @@ public:
                 // last Founders' Reward block height + 1.
             }
 
+            // ANONCOIN PREMINE. Consensus requires the block at
+            // Consensus::PREMINE_HEIGHT to pay the premine, so the template
+            // must include it. Unlike the founders reward this is *additional*
+            // to the subsidy, so nothing is taken from miner_reward: the
+            // coinbase simply spends subsidy + premine + fees, which is what
+            // ConnectBlock allows at this height.
+            //
+            // It is split across PREMINE_OUTPUT_COUNT outputs because
+            // librustzcash cannot deserialize a transparent output larger than
+            // Consensus::MAX_TRANSPARENT_OUTPUT.
+            if (consensus.GetPremineAmount(nHeight) > 0) {
+                const CScript premineScript = chainparams.GetPremineScript();
+                LogPrint("pow", "%s: Constructing premine outputs for height %d", __func__, nHeight);
+                for (int i = 0; i < Consensus::PREMINE_OUTPUT_COUNT; i++) {
+                    mtx.vout.emplace_back(Consensus::PREMINE_OUTPUT_AMOUNT, premineScript);
+                }
+            }
+
             if (chainparams.GetConsensus().NetworkUpgradeActive(nHeight, Consensus::UPGRADE_NU6_1)) {
                 auto disbursements = consensus.GetLockboxDisbursementsForHeight(nHeight);
                 if (!disbursements.empty()) {

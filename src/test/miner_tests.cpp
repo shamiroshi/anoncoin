@@ -311,7 +311,9 @@ BOOST_AUTO_TEST_CASE(CreateNewBlock_validity)
 
     // We can't make transactions until we have inputs. Therefore, load 200 blocks.
     const int nblocks = 200;
-    assert(nblocks < chainparams.GetConsensus().SubsidySlowStartShift());
+    // All of these blocks must fall inside the first emission epoch, so that
+    // the subsidy the fake coinbases claim below is constant.
+    assert(nblocks < Consensus::SUBSIDY_EPOCH_LENGTH);
 
     auto MinerSubsidy = [](int height) { return height*50000; };
     auto FoundersReward = [](int height) { return height*12500; };

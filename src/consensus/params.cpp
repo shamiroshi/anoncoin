@@ -11,6 +11,8 @@
 #include "util/system.h"
 #include "util/match.h"
 
+#include <algorithm>
+
 namespace Consensus {
     /**
      * General information about each funding stream.
@@ -120,71 +122,30 @@ namespace Consensus {
     }
 
     int Params::Halving(int nHeight) const {
-        // zip208
-        // Halving(height) :=
-        // floor((height - SlowStartShift) / PreBlossomHalvingInterval), if not IsBlossomActivated(height)
-        // floor((BlossomActivationHeight - SlowStartShift) / PreBlossomHalvingInterval + (height - BlossomActivationHeight) / PostBlossomHalvingInterval), otherwise
-        if (NetworkUpgradeActive(nHeight, Consensus::UPGRADE_BLOSSOM)) {
-            int64_t blossomActivationHeight = vUpgrades[Consensus::UPGRADE_BLOSSOM].nActivationHeight;
-            // Ideally we would say:
-            // halvings = (blossomActivationHeight - SubsidySlowStartShift()) / nPreBlossomSubsidyHalvingInterval
-            //     + (nHeight - blossomActivationHeight) / nPostBlossomSubsidyHalvingInterval;
-            // But, (blossomActivationHeight - SubsidySlowStartShift()) / nPreBlossomSubsidyHalvingInterval
-            // would need to be treated as a rational number in order for this to work.
-            // Define scaledHalvings := halvings * nPostBlossomSubsidyHalvingInterval;
-            int64_t scaledHalvings = ((blossomActivationHeight - SubsidySlowStartShift()) * Consensus::BLOSSOM_POW_TARGET_SPACING_RATIO)
-                + (nHeight - blossomActivationHeight);
-            return (int) (scaledHalvings / nPostBlossomSubsidyHalvingInterval);
-        } else {
-            return (nHeight - SubsidySlowStartShift()) / nPreBlossomSubsidyHalvingInterval;
+        // Anoncoin's epochs are uniform and there is no slow start, so ZIP 208's
+        // rational interpolation across the Blossom boundary does not apply:
+        // the chain is at 75s spacing from genesis. The index saturates at
+        // SUBSIDY_EPOCH_COUNT, where the flat tail begins and no further
+        // halving ever happens.
+        if (nHeight <= 0) {
+            return 0;
         }
+        return std::min(nHeight / SUBSIDY_EPOCH_LENGTH, SUBSIDY_EPOCH_COUNT);
     }
 
     /**
-     * This method determines the block height of the `halvingIndex`th
-     * halving, as known at the specified `nHeight` block height.
+     * This method determines the block height of the `halvingIndex`th halving.
      *
-     * Previous implementations of this logic were specialized to the
-     * first halving.
+     * The epochs are uniform, so this is simply halvingIndex * epoch length.
+     * Indices above SUBSIDY_EPOCH_COUNT describe halvings that never occur;
+     * the extrapolated height is still returned because callers such as
+     * FundingPeriodIndex only use it as an alignment reference.
      */
     int Params::HalvingHeight(int nHeight, int halvingIndex) const {
         assert(nHeight >= 0);
         assert(halvingIndex > 0);
 
-        // zip208
-        // HalvingHeight(i) := max({ height ⦂ N | Halving(height) < i }) + 1
-        //
-        // Halving(h) returns the halving index at the specified height.  It is
-        // defined as floor(f(h)) where f is a strictly increasing rational
-        // function, so it's sufficient to solve for f(height) = halvingIndex
-        // in the rationals and then take ceiling(height).
-        //
-        // H := blossom activation height;
-        // SS := SubsidySlowStartShift();
-        // R := 1 / (postInterval / preInterval) = BLOSSOM_POW_TARGET_SPACING_RATIO
-        // (The following calculation depends on BLOSSOM_POW_TARGET_SPACING_RATIO being an integer.)
-        //
-        // preBlossom:
-        // i = (height - SS) / preInterval
-        // height = (preInterval * i) + SS
-        //
-        // postBlossom:
-        // i = (H - SS) / preInterval + (HalvingHeight(i) - H) / postInterval
-        // preInterval = postInterval / R
-        // i = (H - SS) / (postInterval / R) + (HalvingHeight(i) - H) / postInterval
-        // i = (R * (H - SS) + HalvingHeight(i) - H) / postInterval
-        // postInterval * i = R * (H - SS) + HalvingHeight(i) - H
-        // HalvingHeight(i) = postInterval * i - R * (H - SS) + H
-        if (NetworkUpgradeActive(nHeight, Consensus::UPGRADE_BLOSSOM)) {
-            int blossomActivationHeight = vUpgrades[Consensus::UPGRADE_BLOSSOM].nActivationHeight;
-
-            return
-                (nPostBlossomSubsidyHalvingInterval * halvingIndex)
-                - (BLOSSOM_POW_TARGET_SPACING_RATIO * (blossomActivationHeight - SubsidySlowStartShift()))
-                + blossomActivationHeight;
-        } else {
-            return (nPreBlossomSubsidyHalvingInterval * halvingIndex) + SubsidySlowStartShift();
-        }
+        return SUBSIDY_EPOCH_LENGTH * halvingIndex;
     }
 
     int Params::GetLastFoundersRewardBlockHeight(int nHeight) const {
@@ -382,34 +343,28 @@ namespace Consensus {
 
     CAmount Params::GetBlockSubsidy(int nHeight) const
     {
-        CAmount nSubsidy = 10000 * COIN;
-
-        // Mining slow start
-        // The subsidy is ramped up linearly, skipping the middle payout of
-        // MAX_SUBSIDY/2 to keep the monetary curve consistent with no slow start.
-        if (nHeight < this->SubsidySlowStartShift()) {
-            nSubsidy /= this->nSubsidySlowStartInterval;
-            nSubsidy *= nHeight;
-            return nSubsidy;
-        } else if (nHeight < this->nSubsidySlowStartInterval) {
-            nSubsidy /= this->nSubsidySlowStartInterval;
-            nSubsidy *= (nHeight+1);
-            return nSubsidy;
+        // The genesis coinbase is zero-valued and its hash is baked into
+        // chainparams for all three networks, so height 0 must pay nothing:
+        // with NU6 active from genesis, ConnectBlock requires the coinbase to
+        // spend the subsidy exactly, and a nonzero subsidy at height 0 would
+        // make the hard-coded genesis block unconnectable.
+        if (nHeight <= 0) {
+            return 0;
         }
 
-        assert(nHeight >= this->SubsidySlowStartShift());
+        // Flat tail, for ever. No further halvings.
+        if (nHeight >= SUBSIDY_TAIL_HEIGHT) {
+            return TAIL_BLOCK_SUBSIDY;
+        }
 
-        int halvings = this->Halving(nHeight);
+        // Epochs 1..SUBSIDY_EPOCH_COUNT. There is no slow start: block 1 pays
+        // the full INITIAL_BLOCK_SUBSIDY.
+        return INITIAL_BLOCK_SUBSIDY >> this->Halving(nHeight);
+    }
 
-        // Force block reward to zero when right shift is undefined.
-        if (halvings >= 64)
-            return 0;
-
-        // The Blossom divisor is dropped: it only existed to hold Zcash's
-        // emission steady across a block-time change that Anoncoin does not
-        // have, since this chain is 75s from genesis. Anoncoin therefore pays
-        // the full 10,000 ANON per block until the first halving.
-        return nSubsidy >> halvings;
+    CAmount Params::GetPremineAmount(int nHeight) const
+    {
+        return nHeight == PREMINE_HEIGHT ? PREMINE_AMOUNT : 0;
     }
 
     std::vector<std::pair<FSInfo, FundingStream>> Params::GetActiveFundingStreams(int nHeight) const

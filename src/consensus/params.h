@@ -302,18 +302,100 @@ static const int BLOSSOM_POW_TARGET_SPACING_RATIO = PRE_BLOSSOM_POW_TARGET_SPACI
 static_assert(BLOSSOM_POW_TARGET_SPACING_RATIO * POST_BLOSSOM_POW_TARGET_SPACING == PRE_BLOSSOM_POW_TARGET_SPACING, "Invalid BLOSSOM_POW_TARGET_SPACING_RATIO");
 
 /**
- * Anoncoin runs at 75s spacing from genesis, so the effective halving interval
- * is the post-Blossom one: 420000 * 2 = 840000 blocks, or about two years.
- * With a 10,000 ANON base subsidy the geometric series totals
- * 10000 * 840000 * 2 = 16.8e9 ANON, which stays under the 18e9 MAX_MONEY
- * ceiling that amount.h is pinned to. Widening this interval overshoots that
- * ceiling and breaks consensus, so the two constants must be changed together.
+ * ===========================================================================
+ * ANONCOIN EMISSION SCHEDULE
+ * ===========================================================================
+ *
+ * A Dogecoin-style front-loaded curve: the subsidy halves five times over the
+ * first year and then pays a flat tail for ever. There is no slow start and
+ * there are no halvings after the fifth.
+ *
+ *   epoch  height range        reward per block
+ *   1      0       - 83,999      250,000 ANON
+ *   2      84,000  - 167,999     125,000 ANON
+ *   3      168,000 - 251,999      62,500 ANON
+ *   4      252,000 - 335,999      31,250 ANON
+ *   5      336,000 - 419,999      15,625 ANON
+ *   tail   420,000 and after      10,000 ANON  (for ever, no further halving)
+ *
+ * At the 75s post-Blossom spacing that Anoncoin uses from genesis, one epoch
+ * is 84,000 * 75s = 72.9 days, so the five epochs finish 364.6 days after
+ * launch. Only SUBSIDY_EPOCH_LENGTH is chosen; everything else derives from
+ * it. The tail is deliberately NOT the sixth halving (which would be 7,812.5
+ * ANON): it is a floor, and it never decays, which is why MAX_MONEY in
+ * amount.h is a representability limit rather than a convergent cap.
+ *
+ * The epoch schedule is a property of Anoncoin, not of a particular network,
+ * so all three networks share it rather than carrying per-network intervals.
  */
-static const unsigned int PRE_BLOSSOM_HALVING_INTERVAL = 420000;
-static const unsigned int PRE_BLOSSOM_REGTEST_HALVING_INTERVAL = 144;
+static const int SUBSIDY_EPOCH_LENGTH = 84000;
+/** Number of halvings before the flat tail begins. */
+static const int SUBSIDY_EPOCH_COUNT = 5;
+/** Reward paid by epoch 1, before any halving. */
+static const CAmount INITIAL_BLOCK_SUBSIDY = 250000 * COIN;
+/** The perpetual tail reward paid from SUBSIDY_TAIL_HEIGHT onwards. */
+static const CAmount TAIL_BLOCK_SUBSIDY = 10000 * COIN;
+/** First height of the flat tail: 84,000 * 5 = 420,000. */
+static const int SUBSIDY_TAIL_HEIGHT = SUBSIDY_EPOCH_LENGTH * SUBSIDY_EPOCH_COUNT;
 
-#define POST_BLOSSOM_HALVING_INTERVAL(preBlossomInterval) \
-    (preBlossomInterval * Consensus::BLOSSOM_POW_TARGET_SPACING_RATIO)
+/** Reward paid by the last halving epoch, i.e. epoch SUBSIDY_EPOCH_COUNT. */
+static const CAmount FINAL_EPOCH_SUBSIDY = INITIAL_BLOCK_SUBSIDY >> (SUBSIDY_EPOCH_COUNT - 1);
+static_assert(FINAL_EPOCH_SUBSIDY << (SUBSIDY_EPOCH_COUNT - 1) == INITIAL_BLOCK_SUBSIDY,
+    "INITIAL_BLOCK_SUBSIDY must halve SUBSIDY_EPOCH_COUNT-1 times without truncation");
+static_assert(TAIL_BLOCK_SUBSIDY > 0 && TAIL_BLOCK_SUBSIDY < FINAL_EPOCH_SUBSIDY,
+    "the tail must be a positive floor below the final epoch's reward");
+static_assert(INITIAL_BLOCK_SUBSIDY <= MAX_MONEY, "a single block's subsidy must be a valid amount");
+
+/**
+ * ===========================================================================
+ * ANONCOIN PREMINE -- PATCH POINT: replace PREMINE_ADDRESS before relaunch.
+ * ===========================================================================
+ *
+ * The block at PREMINE_HEIGHT must pay PREMINE_AMOUNT to PREMINE_ADDRESS, in
+ * addition to that block's ordinary subsidy, or the block is invalid. This is
+ * a consensus rule enforced in ContextualCheckBlock, built the way Zcash's
+ * founders reward was: the miner cannot skip it or redirect it.
+ *
+ * Block 1's coinbase therefore totals PREMINE_AMOUNT + 250,000 ANON
+ * = 1,000,250,000 ANON.
+ */
+/**
+ * PLACEHOLDER -- to be replaced before relaunch. This is a real, correctly
+ * encoded Anoncoin "a1" (P2PKH) address so that decoding and validation work,
+ * but nobody holds its key. Swap in the final premine destination here; it is
+ * the only place the destination appears.
+ */
+static const char* const PREMINE_ADDRESS = "a1TCtzoUyoxKkwLfvnCk8EfsBWbdKsp4bzF";
+/** Total premine, paid in full at PREMINE_HEIGHT. */
+static const CAmount PREMINE_AMOUNT = 1000000000LL * COIN;
+/** The premine is paid by the block at this height, i.e. the first mined block. */
+static const int PREMINE_HEIGHT = 1;
+
+/**
+ * Largest value a single transparent output may carry.
+ *
+ * This is not a zcashd limit: it is librustzcash's. Every CTransaction is
+ * reparsed through `zcash_transaction_digests` on construction (see
+ * CTransaction::UpdateHash), and `zcash_transparent`'s TxOut::read builds a
+ * `Zatoshis`, which rejects anything above zcash_protocol's own MAX_MONEY of
+ * 21,000,000 * COIN. A transaction with a larger output cannot be
+ * deserialized at all, so the premine cannot be paid as one output.
+ */
+static const CAmount MAX_TRANSPARENT_OUTPUT = 21000000LL * COIN;
+
+/**
+ * The premine is therefore split across PREMINE_OUTPUT_COUNT equal outputs,
+ * all paying PREMINE_ADDRESS, in the same coinbase. Consensus checks the
+ * total paid to the premine script, not the shape of the split.
+ */
+static const int PREMINE_OUTPUT_COUNT = 50;
+static const CAmount PREMINE_OUTPUT_AMOUNT = PREMINE_AMOUNT / PREMINE_OUTPUT_COUNT;
+static_assert(PREMINE_OUTPUT_AMOUNT * PREMINE_OUTPUT_COUNT == PREMINE_AMOUNT,
+    "PREMINE_OUTPUT_COUNT must divide PREMINE_AMOUNT exactly");
+static_assert(PREMINE_OUTPUT_AMOUNT <= MAX_TRANSPARENT_OUTPUT,
+    "each premine output must be representable by librustzcash; raise PREMINE_OUTPUT_COUNT");
+static_assert(PREMINE_AMOUNT + INITIAL_BLOCK_SUBSIDY <= MAX_MONEY,
+    "block 1's coinbase must be a valid amount");
 
 /**
  * Parameters that influence chain consensus.
@@ -349,26 +431,15 @@ struct Params {
 
     bool fCoinbaseMustBeShielded = false;
 
-    /** Needs to evenly divide MAX_SUBSIDY to avoid rounding errors. */
-    int nSubsidySlowStartInterval;
     /**
-     * Shift based on a linear ramp for slow start:
+     * Identify the halving index at the specified height: 0 during epoch 1,
+     * rising by one each SUBSIDY_EPOCH_LENGTH blocks and saturating at
+     * SUBSIDY_EPOCH_COUNT once the flat tail begins. Anoncoin has no slow
+     * start, so the result is never negative.
      *
-     * MAX_SUBSIDY*(t_s/2 + t_r) = MAX_SUBSIDY*t_h  Coin balance
-     *              t_s   + t_r  = t_h + t_c        Block balance
-     *
-     * t_s = nSubsidySlowStartInterval
-     * t_r = number of blocks between end of slow start and first halving
-     * t_h = nPreBlossomSubsidyHalvingInterval
-     * t_c = SubsidySlowStartShift()
-     */
-    int SubsidySlowStartShift() const { return nSubsidySlowStartInterval / 2; }
-    int nPreBlossomSubsidyHalvingInterval;
-    int nPostBlossomSubsidyHalvingInterval;
-
-    /**
-     * Identify the halving index at the specified height. The result will be
-     * negative during the slow-start period.
+     * Note that index SUBSIDY_EPOCH_COUNT is not a halving: it marks the tail,
+     * whose reward is a fixed floor rather than INITIAL_BLOCK_SUBSIDY halved
+     * again. Do not use this to compute a subsidy; call GetBlockSubsidy.
      */
     int Halving(int nHeight) const;
 
@@ -424,6 +495,15 @@ struct Params {
      * Returns the total block subsidy as of the given block height
      */
     CAmount GetBlockSubsidy(int nHeight) const;
+
+    /**
+     * Returns the mandatory premine amount payable by the block at the given
+     * height: PREMINE_AMOUNT at PREMINE_HEIGHT and zero everywhere else.
+     *
+     * This is paid in addition to GetBlockSubsidy(nHeight), so the coinbase of
+     * the block at PREMINE_HEIGHT may spend the sum of the two plus fees.
+     */
+    CAmount GetPremineAmount(int nHeight) const;
 
     /**
      * Returns the vector of active funding streams as of the given height.

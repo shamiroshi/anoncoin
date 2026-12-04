@@ -7,6 +7,7 @@
 #include "chainparams.h"
 #include "consensus/merkle.h"
 #include "key_io.h"
+#include "script/standard.h"
 #include "main.h"
 #include "crypto/equihash.h"
 #ifdef ENABLE_MINING
@@ -219,9 +220,9 @@ public:
         // chosen to avoid colliding with Zcash's registered coin type 133.
         keyConstants.bip44CoinType = 0x414e;
         consensus.fCoinbaseMustBeShielded = true;
-        consensus.nSubsidySlowStartInterval = 20000;
-        consensus.nPreBlossomSubsidyHalvingInterval = Consensus::PRE_BLOSSOM_HALVING_INTERVAL;
-        consensus.nPostBlossomSubsidyHalvingInterval = POST_BLOSSOM_HALVING_INTERVAL(Consensus::PRE_BLOSSOM_HALVING_INTERVAL);
+        // The emission schedule and the premine live in Consensus:: constants
+        // (see consensus/params.h) and are shared by all three networks, so
+        // there are no per-network subsidy intervals to set here.
         consensus.nMajorityEnforceBlockUpgrade = 750;
         consensus.nMajorityRejectBlockOutdated = 950;
         consensus.nMajorityWindow = 4000;
@@ -291,7 +292,7 @@ public:
         consensus.vUpgrades[Consensus::UPGRADE_ZFUTURE].nActivationHeight =
             Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT;
 
-        consensus.nFundingPeriodLength = consensus.nPostBlossomSubsidyHalvingInterval / 48;
+        consensus.nFundingPeriodLength = Consensus::SUBSIDY_EPOCH_LENGTH / 48;
 
         // guarantees the first 2 characters, when base58 encoded, are "a1"
         keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x12,0x95};
@@ -411,9 +412,6 @@ public:
         strCurrencyUnits = "TAZ";
         keyConstants.bip44CoinType = 1;
         consensus.fCoinbaseMustBeShielded = true;
-        consensus.nSubsidySlowStartInterval = 20000;
-        consensus.nPreBlossomSubsidyHalvingInterval = Consensus::PRE_BLOSSOM_HALVING_INTERVAL;
-        consensus.nPostBlossomSubsidyHalvingInterval = POST_BLOSSOM_HALVING_INTERVAL(Consensus::PRE_BLOSSOM_HALVING_INTERVAL);
         consensus.nMajorityEnforceBlockUpgrade = 51;
         consensus.nMajorityRejectBlockOutdated = 75;
         consensus.nMajorityWindow = 400;
@@ -468,7 +466,7 @@ public:
         consensus.vUpgrades[Consensus::UPGRADE_ZFUTURE].nActivationHeight =
             Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT;
 
-        consensus.nFundingPeriodLength = consensus.nPostBlossomSubsidyHalvingInterval / 48;
+        consensus.nFundingPeriodLength = Consensus::SUBSIDY_EPOCH_LENGTH / 48;
 
         // guarantees the first 2 characters, when base58 encoded, are "am"
         keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x13,0x03};
@@ -596,9 +594,6 @@ public:
         strCurrencyUnits = "REG";
         keyConstants.bip44CoinType = 1;
         consensus.fCoinbaseMustBeShielded = false;
-        consensus.nSubsidySlowStartInterval = 0;
-        consensus.nPreBlossomSubsidyHalvingInterval = Consensus::PRE_BLOSSOM_REGTEST_HALVING_INTERVAL;
-        consensus.nPostBlossomSubsidyHalvingInterval = POST_BLOSSOM_HALVING_INTERVAL(Consensus::PRE_BLOSSOM_REGTEST_HALVING_INTERVAL);
         consensus.nMajorityEnforceBlockUpgrade = 750;
         consensus.nMajorityRejectBlockOutdated = 950;
         consensus.nMajorityWindow = 1000;
@@ -654,7 +649,7 @@ public:
         consensus.vUpgrades[Consensus::UPGRADE_ZFUTURE].nActivationHeight =
             Consensus::NetworkUpgrade::NO_ACTIVATION_HEIGHT;
 
-        consensus.nFundingPeriodLength = consensus.nPostBlossomSubsidyHalvingInterval / 48;
+        consensus.nFundingPeriodLength = Consensus::SUBSIDY_EPOCH_LENGTH / 48;
         // Defined funding streams can be enabled with node config flags.
 
         // These prefixes are the same as the testnet prefixes
@@ -888,6 +883,24 @@ CScript CChainParams::GetFoundersRewardScriptAtHeight(int nHeight) const {
 std::string CChainParams::GetFoundersRewardAddressAtIndex(int i) const {
     assert(i >= 0 && i < vFoundersRewardAddress.size());
     return vFoundersRewardAddress[i];
+}
+
+CScript CChainParams::GetPremineScript() const {
+    // Decoded with the mainnet key constants on every network, not with this
+    // network's own, so that mainnet, testnet and regtest all enforce the
+    // identical premine script. Consensus::PREMINE_ADDRESS is a single
+    // mainnet-encoded "a1" address; there is deliberately no per-network
+    // variant to keep the patch point to one constant.
+    //
+    // Decoding happens lazily, never during static initialisation of the
+    // CChainParams globals.
+    KeyIO keyIO(mainParams);
+    auto address = keyIO.DecodePaymentAddress(Consensus::PREMINE_ADDRESS);
+    if (!address.has_value() || !std::holds_alternative<CKeyID>(address.value())) {
+        throw std::runtime_error(
+            "Consensus::PREMINE_ADDRESS is not a valid Anoncoin transparent P2PKH address");
+    }
+    return GetScriptForDestination(std::get<CKeyID>(address.value()));
 }
 
 void UpdateNetworkUpgradeParameters(Consensus::UpgradeIndex idx, int nActivationHeight)

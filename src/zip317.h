@@ -20,10 +20,11 @@ static const size_t P2PKH_STANDARD_OUTPUT_SIZE = 34;
 
 // Constants for block template construction.
 // Must stay above MAX_MONEY so that GetWeightRatio() cannot round to zero;
-// Anoncoin's larger MAX_MONEY forces this above Zcash's original 1e16. The
-// products below remain in range: 3 * SCALE fits in int64, and the int128
-// numerator SCALE * MAX_MONEY is ~3.6e36.
-static const int64_t WEIGHT_RATIO_SCALE = INT64_C(2000000000000000000);
+// Anoncoin's larger MAX_MONEY forces this above Zcash's original 1e16, and the
+// 90e9 ANON ceiling leaves only ~2.2e17 of headroom under INT64_MAX. Multiples
+// of this value no longer fit in an int64, so every arithmetic use of it in
+// txmempool.cpp is done in int128_t.
+static const int64_t WEIGHT_RATIO_SCALE = INT64_C(9100000000000000000);
 static const int64_t WEIGHT_RATIO_CAP = 4;
 static const size_t DEFAULT_BLOCK_UNPAID_ACTION_LIMIT = 0;
 

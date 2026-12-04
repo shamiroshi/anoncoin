@@ -30,14 +30,37 @@ extern const std::string MINOR_CURRENCY_UNIT;
  * for the creation of coins out of thin air modification could lead to a fork.
  * */
 /**
- * Anoncoin has no halving, so this is not derived from a supply schedule. The
- * ceiling is instead forced by main.cpp, which sums the transparent, Sprout,
- * Sapling, Orchard and lockbox pools into one CAmount and so requires
- * MAX_MONEY <= INT64_MAX / 5 (~1.8446744e18 zatoshi). 18e9 * COIN is the
- * largest round value under that bound, and WEIGHT_RATIO_SCALE in zip317.h is
- * raised to stay above it.
+ * ===========================================================================
+ * ANONCOIN SUPPLY CEILING -- change this one number to move MAX_MONEY.
+ * ===========================================================================
+ *
+ * Anoncoin's emission does not converge: after the five front-loaded halvings
+ * finish at height 420,000 the chain pays a flat 10,000 ANON per block for
+ * ever (see consensus/params.h). Supply is therefore unbounded in principle
+ * and MAX_MONEY is a representability limit rather than a monetary cap.
+ *
+ * zcashd tracks chain supply in a signed 64-bit CAmount of zatoshi, so the
+ * hard representable ceiling is INT64_MAX = 9,223,372,036,854,775,807 zat,
+ * i.e. ~92.23e9 ANON. 90e9 ANON stays safely below that.
+ *
+ * SUPPLY TIMELINE: year one emits ~40.69e9 ANON of block subsidy plus the
+ * 1e9 ANON premine, so ~41.69e9 ANON in total. The 10,000/block tail then
+ * adds ~4.2e9 ANON per year (1,152 blocks/day at 75s spacing). The 90e9
+ * ceiling is therefore reached roughly 11.5 years after launch, and the
+ * network WILL need a hard fork before then: either to raise this constant
+ * (there is only ~2.2e9 ANON of headroom left under INT64_MAX) or to widen
+ * CAmount. This horizon is accepted, not overlooked.
+ *
+ * Two other constants are pinned to this one and must move with it:
+ *   - WEIGHT_RATIO_SCALE in zip317.h must stay strictly above MAX_MONEY.
+ *   - The pool-sum consistency check in main.cpp's ConnectBlock adds five
+ *     MoneyRange CAmounts, which no longer fits in an int64 at this ceiling
+ *     and is computed in int128_t instead.
  */
-static const CAmount MAX_MONEY = 18000000000LL * COIN;
+static const CAmount MAX_MONEY_COINS = 90000000000LL;
+static const CAmount MAX_MONEY = MAX_MONEY_COINS * COIN;
+static_assert(MAX_MONEY_COINS > 0 && MAX_MONEY / COIN == MAX_MONEY_COINS,
+    "MAX_MONEY overflows CAmount; MAX_MONEY_COINS must stay below INT64_MAX / COIN (~92.23e9)");
 inline bool MoneyRange(const CAmount& nValue) { return (nValue >= 0 && nValue <= MAX_MONEY); }
 inline bool MoneyDeltaRange(const CAmount& nValue) { return (nValue >= -MAX_MONEY && nValue <= MAX_MONEY); }
 

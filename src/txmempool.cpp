@@ -1288,9 +1288,12 @@ void CTxMemPool::UpdateMetrics() const {
         paidActions += std::max(GRACE_ACTIONS, entry.GetTx().GetLogicalActionCount()) - unpaidActions;
 
         int128_t weightRatio = entry.GetWeightRatio();
-        if (weightRatio > 3 * WEIGHT_RATIO_SCALE) {
+        // The multiples are formed in int128_t: WEIGHT_RATIO_SCALE sits just
+        // under INT64_MAX (it must exceed MAX_MONEY), so 2x and 3x of it
+        // overflow an int64.
+        if (weightRatio > int128_t {3} * WEIGHT_RATIO_SCALE) {
             sizeWithWeightGt3 += txSize;
-        } else if (weightRatio > 2 * WEIGHT_RATIO_SCALE) {
+        } else if (weightRatio > int128_t {2} * WEIGHT_RATIO_SCALE) {
             sizeWithWeightGt2 += txSize;
         } else if (weightRatio > WEIGHT_RATIO_SCALE) {
             sizeWithWeightGt1 += txSize;

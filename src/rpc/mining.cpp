@@ -917,7 +917,7 @@ UniValue getblocksubsidy(const UniValue& params, bool fHelp)
     if (fHelp || params.size() > 1)
         throw runtime_error(
             "getblocksubsidy height\n"
-            "\nReturns block subsidy reward, taking into account the mining slow start and the founders reward, of block at index provided.\n"
+            "\nReturns the block subsidy reward of the block at the index provided, and the mandatory premine if that block pays it.\n"
             "\nArguments:\n"
             "1. height         (numeric, optional) The block height.  If not provided, defaults to the current height of the chain.\n"
             "\nResult:\n"
@@ -927,6 +927,7 @@ UniValue getblocksubsidy(const UniValue& params, bool fHelp)
             "  \"fundingstreamstotal\" : x.xxx,(numeric) The total value of direct funding streams in " + CURRENCY_UNIT + ".\n"
             "  \"lockboxtotal\" : x.xxx,       (numeric) The total value sent to development funding lockboxes in " + CURRENCY_UNIT + ".\n"
             "  \"totalblocksubsidy\" : x.xxx,  (numeric) The total value of the block subsidy in " + CURRENCY_UNIT + ".\n"
+            "  \"premine\" : x.xxx,            (numeric) The mandatory premine this block must pay, in addition to the subsidy, in " + CURRENCY_UNIT + ".\n"
             "  \"fundingstreams\" : [          (array) An array of funding stream descriptions (present only when funding streams are active).\n"
             "    {\n"
             "      \"recipient\" : \"...\",        (string) A description of the funding stream recipient.\n"
@@ -1021,6 +1022,9 @@ UniValue getblocksubsidy(const UniValue& params, bool fHelp)
     result.pushKV("fundingstreamstotal", ValueFromAmount(nFundingStreamsTotal));
     result.pushKV("lockboxtotal", ValueFromAmount(nLockboxTotal));
     result.pushKV("totalblocksubsidy", ValueFromAmount(nBlockSubsidy));
+    // The premine is paid on top of the subsidy, so it is reported separately
+    // rather than being folded into totalblocksubsidy.
+    result.pushKV("premine", ValueFromAmount(consensus.GetPremineAmount(nHeight)));
     return result;
 }
 

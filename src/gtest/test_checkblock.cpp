@@ -7,6 +7,18 @@
 #include "util/test.h"
 #include "zcash/Proof.hpp"
 
+namespace {
+// Anoncoin requires the height-1 coinbase to pay the premine, split across
+// Consensus::PREMINE_OUTPUT_COUNT outputs because librustzcash will not
+// deserialize a transparent output above Consensus::MAX_TRANSPARENT_OUTPUT.
+void AddPremineOutputs(CMutableTransaction& mtx) {
+    auto premineScript = Params().GetPremineScript();
+    for (int i = 0; i < Consensus::PREMINE_OUTPUT_COUNT; i++) {
+        mtx.vout.push_back(CTxOut(Consensus::PREMINE_OUTPUT_AMOUNT, premineScript));
+    }
+}
+} // namespace
+
 class MockCValidationState : public CValidationState {
 public:
     MOCK_METHOD6(DoS, bool(int level, bool ret,
@@ -62,9 +74,7 @@ TEST(CheckBlock, BlockSproutRejectsBadVersion) {
     mtx.vout.resize(1);
     mtx.vout[0].scriptPubKey = CScript() << OP_TRUE;
     mtx.vout[0].nValue = 0;
-    mtx.vout.push_back(CTxOut(
-        Params().GetConsensus().GetBlockSubsidy(1)/5,
-        Params().GetFoundersRewardScriptAtHeight(1)));
+    AddPremineOutputs(mtx);
     mtx.fOverwintered = false;
     mtx.nVersion = -1;
     mtx.nVersionGroupId = 0;
@@ -220,19 +230,19 @@ protected:
         mtx.vin.resize(1);
         mtx.vin[0].prevout.SetNull();
 
-        // Set height to 1.
+        // Set height to 1. ZIP 203 also requires a coinbase's nExpiryHeight to
+        // equal the block height from NU5 onwards, which is active from genesis
+        // on every Anoncoin network.
         mtx.vin[0].scriptSig = CScript() << 1 << OP_0;
+        mtx.nExpiryHeight = 1;
 
         // Give it a single zero-valued, always-valid output.
         mtx.vout.resize(1);
         mtx.vout[0].scriptPubKey = CScript() << OP_TRUE;
         mtx.vout[0].nValue = 0;
 
-        // Give it a Founder's Reward vout for height 1.
-        auto rewardScript = Params().GetFoundersRewardScriptAtHeight(1);
-        mtx.vout.push_back(CTxOut(
-                    Params().GetConsensus().GetBlockSubsidy(1)/5,
-                    rewardScript));
+        // Give it the premine outputs that height 1 must pay.
+        AddPremineOutputs(mtx);
 
         return mtx;
     }
@@ -279,7 +289,8 @@ TEST_F(ContextualCheckBlockTest, BadCoinbaseHeight) {
     // Put a transaction in a block with no height in scriptSig
     CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
     mtx.vin[0].scriptSig = CScript() << OP_0;
-    mtx.vout.pop_back(); // remove the FR output
+    mtx.vout.resize(1); // remove the premine outputs; genesis does not pay them
+    mtx.nExpiryHeight = 0; // ZIP 203: must match the height, which is 0 here
 
     CBlock block;
     block.vtx.push_back(mtx);
@@ -288,10 +299,9 @@ TEST_F(ContextualCheckBlockTest, BadCoinbaseHeight) {
     MockCValidationState state;
     EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), NULL, true));
 
-    // Give the transaction a Founder's Reward vout
-    mtx.vout.push_back(CTxOut(
-                Params().GetConsensus().GetBlockSubsidy(1)/5,
-                Params().GetFoundersRewardScriptAtHeight(1)));
+    // Give the transaction its premine outputs back, at height 1
+    AddPremineOutputs(mtx);
+    mtx.nExpiryHeight = 1;
 
     // Treating block as non-genesis should fail
     CTransaction tx2 {mtx};
@@ -314,6 +324,95 @@ TEST_F(ContextualCheckBlockTest, BadCoinbaseHeight) {
     CTransaction tx4 {mtx};
     block.vtx[0] = tx4;
     EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), &indexPrev, true));
+}
+
+// The premine is a consensus rule: a height-1 block that does not pay exactly
+// Consensus::PREMINE_AMOUNT to the premine script is rejected, whatever the
+// miner would prefer.
+TEST_F(ContextualCheckBlockTest, PremineRequiredAtHeightOne) {
+    CMutableTransaction base = GetFirstBlockCoinbaseTx();
+    base.fOverwintered = false;
+    base.nVersion = 1;
+
+    CBlock prev;
+    CBlockIndex indexPrev {prev};
+    indexPrev.nHeight = 0;
+
+    // fCheckTransactions is false throughout: these cases are about the
+    // block-level premine rule, not about transaction versioning.
+    auto ExpectAccepted = [&](const CMutableTransaction& mtx) {
+        CBlock block;
+        block.vtx.push_back(CTransaction(mtx));
+        MockCValidationState state;
+        EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), &indexPrev, false));
+    };
+    auto ExpectRejected = [&](const CMutableTransaction& mtx) {
+        CBlock block;
+        block.vtx.push_back(CTransaction(mtx));
+        MockCValidationState state;
+        EXPECT_CALL(state, DoS(100, false, REJECT_INVALID, "cb-premine-mismatch", BodyCorruption::Default, "")).Times(1);
+        EXPECT_FALSE(ContextualCheckBlock(block, state, Params(), &indexPrev, false));
+    };
+
+    {
+        SCOPED_TRACE("PremineExactlyPaid");
+        ExpectAccepted(base);
+    }
+
+    // Paying nothing to the premine script.
+    {
+        SCOPED_TRACE("PremineMissing");
+        CMutableTransaction mtx = base;
+        mtx.vout.resize(1);
+        ExpectRejected(mtx);
+    }
+
+    // Paying too little: one output short.
+    {
+        SCOPED_TRACE("PremineTooSmall");
+        CMutableTransaction mtx = base;
+        mtx.vout.pop_back();
+        ExpectRejected(mtx);
+    }
+
+    // Paying too much: one output over.
+    {
+        SCOPED_TRACE("PremineTooLarge");
+        CMutableTransaction mtx = base;
+        mtx.vout.push_back(CTxOut(Consensus::PREMINE_OUTPUT_AMOUNT, Params().GetPremineScript()));
+        ExpectRejected(mtx);
+    }
+
+    // Paying the right total to the wrong script.
+    {
+        SCOPED_TRACE("PremineRedirected");
+        CMutableTransaction mtx = base;
+        mtx.vout.resize(1);
+        for (int i = 0; i < Consensus::PREMINE_OUTPUT_COUNT; i++) {
+            mtx.vout.push_back(CTxOut(Consensus::PREMINE_OUTPUT_AMOUNT, CScript() << OP_TRUE));
+        }
+        ExpectRejected(mtx);
+    }
+}
+
+// Heights other than Consensus::PREMINE_HEIGHT are not asked for the premine.
+TEST_F(ContextualCheckBlockTest, NoPremineAfterHeightOne) {
+    CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
+    mtx.fOverwintered = false;
+    mtx.nVersion = 1;
+    mtx.vin[0].scriptSig = CScript() << 2 << OP_0;
+    mtx.nExpiryHeight = 2;
+    mtx.vout.resize(1);
+
+    CBlock block;
+    block.vtx.push_back(CTransaction(mtx));
+
+    CBlock prev;
+    CBlockIndex indexPrev {prev};
+    indexPrev.nHeight = 1;
+
+    MockCValidationState state;
+    EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), &indexPrev, false));
 }
 
 // TEST PLAN: first, check that each ruleset accepts its own transaction type.
