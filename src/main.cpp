@@ -6061,6 +6061,22 @@ static bool CheckBlockBodyAuthCommitment(
     std::optional<uint256>& hashAuthDataRoot,
     std::optional<uint256>& hashChainHistoryRoot)
 {
+    // The genesis block has no predecessor, so there is no previous epoch to
+    // read a chain history root from -- `CurrentEpochBranchId(nHeight - 1)`
+    // would assert on a negative height. Upstream never reaches this because
+    // Heartwood activates well above zero; Anoncoin has every upgrade active
+    // from genesis, so height 0 does reach it.
+    //
+    // There is nothing to verify in any case. A height-0 index entry is the
+    // genesis entry, whose hash is asserted against `hashGenesisBlock` at
+    // startup, and the preceding `CheckBlock` has already bound this body to
+    // that header through `hashMerkleRoot`. The roots stay `nullopt`, which is
+    // what the genesis special case further down `ConnectBlock` expects.
+    if (nHeight == 0) {
+        state.SetBlockCommitmentsChecked();
+        return true;
+    }
+
     if (consensusParams.NetworkUpgradeActive(nHeight, Consensus::UPGRADE_HEARTWOOD)) {
         auto prevConsensusBranchId = CurrentEpochBranchId(nHeight - 1, consensusParams);
         hashChainHistoryRoot = view.GetHistoryRoot(prevConsensusBranchId);
