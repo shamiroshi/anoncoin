@@ -741,6 +741,14 @@ TEST(Validation, FallbackChainSupplyCheckpoint) {
 // asserts the DoS score and reject reason directly. The black-box regression
 // test in `p2p_ban_pool_value_out_of_range.py` exercises the same path over
 // P2P but can only observe the resulting disconnection.
+// Subclass of CTransaction which doesn't call UpdateHash when constructing
+// from a CMutableTransaction. This enables us to create a CTransaction with
+// values that librustzcash would refuse to parse.
+class UNSAFE_CTransaction : public CTransaction {
+public:
+    UNSAFE_CTransaction(const CMutableTransaction& tx) : CTransaction(tx, true) {}
+};
+
 TEST(Validation, BanOnPoolValueOutOfRange) {
     SelectParams(CBaseChainParams::REGTEST);
     const auto chainParams = Params();
@@ -752,15 +760,27 @@ TEST(Validation, BanOnPoolValueOutOfRange) {
     block1.hashMerkleRoot = BlockMerkleRoot(block1);
     CBlockIndex fakeIndex1 {block1};
 
-    // Child block whose aggregate Sprout pool delta is out of range.
-    // GetValidSproutReceiveTransaction sets `vpub_old = 2 * value`, so
-    // `value = MAX_MONEY / 2` gives `vpub_old = MAX_MONEY` per transaction.
-    // Each is in range individually, but ComputePoolDeltas sums them to
-    // `2 * MAX_MONEY`, overflowing MoneyDeltaRange.
+    // Child block whose aggregate Sprout pool delta is out of range. Each
+    // transaction carries vpub_old = MAX_MONEY, which is in range on its own,
+    // but ComputePoolDeltas sums them to 2 * MAX_MONEY and so must reject the
+    // block. The transactions are built by hand and skip the librustzcash
+    // round trip, because librustzcash refuses to parse a vpub_old above
+    // Consensus::MAX_TRANSPARENT_OUTPUT, which is far below MAX_MONEY.
+    auto OutOfRangeJoinSplitTx = [](const std::string& nonce) {
+        CMutableTransaction mtx;
+        mtx.vJoinSplit.resize(1);
+        mtx.vJoinSplit[0].vpub_old = MAX_MONEY;
+        // Keep the two transactions distinct so the block has no duplicate leaf.
+        mtx.vJoinSplit[0].nullifiers.at(0) = uint256S(nonce);
+        return UNSAFE_CTransaction(mtx);
+    };
+
     CBlock block2;
     block2.hashPrevBlock = block1.GetHash();
-    block2.vtx.push_back(GetValidSproutReceive(sk, MAX_MONEY / 2, true));
-    block2.vtx.push_back(GetValidSproutReceive(sk, MAX_MONEY / 2, true));
+    block2.vtx.push_back(OutOfRangeJoinSplitTx(
+        "0000000000000000000000000000000000000000000000000000000000000001"));
+    block2.vtx.push_back(OutOfRangeJoinSplitTx(
+        "0000000000000000000000000000000000000000000000000000000000000002"));
     block2.hashMerkleRoot = BlockMerkleRoot(block2);
     CBlockIndex fakeIndex2 {block2};
     fakeIndex2.pprev = &fakeIndex1;

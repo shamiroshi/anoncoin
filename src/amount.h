@@ -51,11 +51,14 @@ extern const std::string MINOR_CURRENCY_UNIT;
  * (there is only ~2.2e9 ANON of headroom left under INT64_MAX) or to widen
  * CAmount. This horizon is accepted, not overlooked.
  *
- * Two other constants are pinned to this one and must move with it:
+ * Other code is pinned to this value and must move with it:
  *   - WEIGHT_RATIO_SCALE in zip317.h must stay strictly above MAX_MONEY.
- *   - The pool-sum consistency check in main.cpp's ConnectBlock adds five
- *     MoneyRange CAmounts, which no longer fits in an int64 at this ceiling
- *     and is computed in int128_t instead.
+ *   - Two places in main.cpp add several in-range CAmounts together, which no
+ *     longer fits in an int64 at this ceiling, and so accumulate in int128_t:
+ *     the pool-sum consistency check in ConnectBlock, and ComputePoolDeltas.
+ *     Any new code that sums money must do the same or check before adding.
+ *   - librustzcash enforces its own, much smaller bound on every value it
+ *     parses; see Consensus::MAX_TRANSPARENT_OUTPUT in consensus/params.h.
  */
 static const CAmount MAX_MONEY_COINS = 90000000000LL;
 static const CAmount MAX_MONEY = MAX_MONEY_COINS * COIN;
