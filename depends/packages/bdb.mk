@@ -48,8 +48,11 @@ endef
 ifneq ($(build_os),darwin)
 # Install the BDB utilities as well, so that we have the specific compatible
 # versions for recovery purposes (https://github.com/zcash/zcash/issues/4537).
+# install_utilities does not declare the utilities as prerequisites, so it can
+# copy db_tuner/db_upgrade/db_verify while they are still linking. Keep this
+# step serial; build_cmds above only produces the libraries.
 define $(package)_stage_cmds
-  $(MAKE) DESTDIR=$($(package)_staging_dir) install
+  $(MAKE) -j1 DESTDIR=$($(package)_staging_dir) install
 endef
 
 define $(package)_postprocess_cmds
