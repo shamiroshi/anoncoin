@@ -154,10 +154,10 @@ public:
 
         consensus.nFundingPeriodLength = consensus.nPostBlossomSubsidyHalvingInterval / 48;
 
-        // guarantees the first 2 characters, when base58 encoded, are "t1"
-        keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x1C,0xB8};
-        // guarantees the first 2 characters, when base58 encoded, are "t3"
-        keyConstants.base58Prefixes[SCRIPT_ADDRESS]     = {0x1C,0xBD};
+        // guarantees the first 2 characters, when base58 encoded, are "a1"
+        keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x12,0x95};
+        // guarantees the first 2 characters, when base58 encoded, are "a3"
+        keyConstants.base58Prefixes[SCRIPT_ADDRESS]     = {0x12,0x9A};
         // the first character, when base58 encoded, is "5" or "K" or "L" (as in Bitcoin)
         keyConstants.base58Prefixes[SECRET_KEY]         = {0x80};
         // do not rely on these BIP32 prefixes; they are not specified and may change
@@ -170,13 +170,13 @@ public:
         // guarantees the first 2 characters, when base58 encoded, are "SK"
         keyConstants.base58Prefixes[ZCSPENDING_KEY]     = {0xAB,0x36};
 
-        keyConstants.bech32HRPs[SAPLING_PAYMENT_ADDRESS]      = "zs";
-        keyConstants.bech32HRPs[SAPLING_FULL_VIEWING_KEY]     = "zviews";
-        keyConstants.bech32HRPs[SAPLING_INCOMING_VIEWING_KEY] = "zivks";
-        keyConstants.bech32HRPs[SAPLING_EXTENDED_SPEND_KEY]   = "secret-extended-key-main";
-        keyConstants.bech32HRPs[SAPLING_EXTENDED_FVK]         = "zxviews";
+        keyConstants.bech32HRPs[SAPLING_PAYMENT_ADDRESS]      = "as";
+        keyConstants.bech32HRPs[SAPLING_FULL_VIEWING_KEY]     = "aviews";
+        keyConstants.bech32HRPs[SAPLING_INCOMING_VIEWING_KEY] = "aivks";
+        keyConstants.bech32HRPs[SAPLING_EXTENDED_SPEND_KEY]   = "anon-secret-extended-key-main";
+        keyConstants.bech32HRPs[SAPLING_EXTENDED_FVK]         = "axviews";
 
-        keyConstants.bech32mHRPs[TEX_ADDRESS]                 = "tex";
+        keyConstants.bech32mHRPs[TEX_ADDRESS]                 = "atex";
         // Anoncoin has no dev fund. Zcash's ZIP 214 funding streams, the ZIP 271
         // lockbox disbursements and the NU6 deferred lockbox are all omitted, so
         // the entire block subsidy goes to the miner.
@@ -325,10 +325,10 @@ public:
 
         consensus.nFundingPeriodLength = consensus.nPostBlossomSubsidyHalvingInterval / 48;
 
-        // guarantees the first 2 characters, when base58 encoded, are "tm"
-        keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x1D,0x25};
-        // guarantees the first 2 characters, when base58 encoded, are "t2"
-        keyConstants.base58Prefixes[SCRIPT_ADDRESS]     = {0x1C,0xBA};
+        // guarantees the first 2 characters, when base58 encoded, are "am"
+        keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x13,0x03};
+        // guarantees the first 2 characters, when base58 encoded, are "a2"
+        keyConstants.base58Prefixes[SCRIPT_ADDRESS]     = {0x12,0x98};
         // the first character, when base58 encoded, is "9" or "c" (as in Bitcoin)
         keyConstants.base58Prefixes[SECRET_KEY]         = {0xEF};
         // do not rely on these BIP32 prefixes; they are not specified and may change
@@ -341,13 +341,13 @@ public:
         // guarantees the first 2 characters, when base58 encoded, are "ST"
         keyConstants.base58Prefixes[ZCSPENDING_KEY]     = {0xAC,0x08};
 
-        keyConstants.bech32HRPs[SAPLING_PAYMENT_ADDRESS]      = "ztestsapling";
-        keyConstants.bech32HRPs[SAPLING_FULL_VIEWING_KEY]     = "zviewtestsapling";
-        keyConstants.bech32HRPs[SAPLING_INCOMING_VIEWING_KEY] = "zivktestsapling";
-        keyConstants.bech32HRPs[SAPLING_EXTENDED_SPEND_KEY]   = "secret-extended-key-test";
-        keyConstants.bech32HRPs[SAPLING_EXTENDED_FVK]         = "zxviewtestsapling";
+        keyConstants.bech32HRPs[SAPLING_PAYMENT_ADDRESS]      = "atestsapling";
+        keyConstants.bech32HRPs[SAPLING_FULL_VIEWING_KEY]     = "aviewtestsapling";
+        keyConstants.bech32HRPs[SAPLING_INCOMING_VIEWING_KEY] = "aivktestsapling";
+        keyConstants.bech32HRPs[SAPLING_EXTENDED_SPEND_KEY]   = "anon-secret-extended-key-test";
+        keyConstants.bech32HRPs[SAPLING_EXTENDED_FVK]         = "axviewtestsapling";
 
-        keyConstants.bech32mHRPs[TEX_ADDRESS]                 = "textest";
+        keyConstants.bech32mHRPs[TEX_ADDRESS]                 = "atextest";
 
         // Testnet funding streams
         // Anoncoin testnet has no dev fund, matching mainnet.
@@ -504,8 +504,8 @@ public:
         // Defined funding streams can be enabled with node config flags.
 
         // These prefixes are the same as the testnet prefixes
-        keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x1D,0x25};
-        keyConstants.base58Prefixes[SCRIPT_ADDRESS]     = {0x1C,0xBA};
+        keyConstants.base58Prefixes[PUBKEY_ADDRESS]     = {0x13,0x03};
+        keyConstants.base58Prefixes[SCRIPT_ADDRESS]     = {0x12,0x98};
         keyConstants.base58Prefixes[SECRET_KEY]         = {0xEF};
         // do not rely on these BIP32 prefixes; they are not specified and may change
         keyConstants.base58Prefixes[EXT_PUBLIC_KEY]     = {0x04,0x35,0x87,0xCF};
@@ -514,22 +514,23 @@ public:
         keyConstants.base58Prefixes[ZCVIEWING_KEY]      = {0xA8,0xAC,0x0C};
         keyConstants.base58Prefixes[ZCSPENDING_KEY]     = {0xAC,0x08};
 
-        keyConstants.bech32HRPs[SAPLING_PAYMENT_ADDRESS]      = "zregtestsapling";
-        keyConstants.bech32HRPs[SAPLING_FULL_VIEWING_KEY]     = "zviewregtestsapling";
-        keyConstants.bech32HRPs[SAPLING_INCOMING_VIEWING_KEY] = "zivkregtestsapling";
-        keyConstants.bech32HRPs[SAPLING_EXTENDED_SPEND_KEY]   = "secret-extended-key-regtest";
-        keyConstants.bech32HRPs[SAPLING_EXTENDED_FVK]         = "zxviewregtestsapling";
+        keyConstants.bech32HRPs[SAPLING_PAYMENT_ADDRESS]      = "aregtestsapling";
+        keyConstants.bech32HRPs[SAPLING_FULL_VIEWING_KEY]     = "aviewregtestsapling";
+        keyConstants.bech32HRPs[SAPLING_INCOMING_VIEWING_KEY] = "aivkregtestsapling";
+        keyConstants.bech32HRPs[SAPLING_EXTENDED_SPEND_KEY]   = "anon-secret-extended-key-regtest";
+        keyConstants.bech32HRPs[SAPLING_EXTENDED_FVK]         = "axviewregtestsapling";
 
-        keyConstants.bech32mHRPs[TEX_ADDRESS]                 = "texregtest";
+        keyConstants.bech32mHRPs[TEX_ADDRESS]                 = "atexregtest";
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
 
-        pchMessageStart[0] = 0xaa;
-        pchMessageStart[1] = 0xe8;
-        pchMessageStart[2] = 0x3f;
-        pchMessageStart[3] = 0x5f;
-        nDefaultPort = 18344;
+        // "ANOR": Anoncoin regtest.
+        pchMessageStart[0] = 0x41;
+        pchMessageStart[1] = 0x4e;
+        pchMessageStart[2] = 0x4f;
+        pchMessageStart[3] = 0x52;
+        nDefaultPort = 19344;
         nPruneAfterHeight = 1000;
 
         genesis = CreateGenesisBlock(
