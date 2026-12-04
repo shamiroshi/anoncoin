@@ -900,7 +900,18 @@ CScript CChainParams::GetPremineScript() const {
         throw std::runtime_error(
             "Consensus::PREMINE_ADDRESS is not a valid Anoncoin transparent P2PKH address");
     }
-    return GetScriptForDestination(std::get<CKeyID>(address.value()));
+    CScript script = GetScriptForDestination(std::get<CKeyID>(address.value()));
+
+    // A mistyped address that still decodes would silently redirect a billion
+    // ANON, and base58check would not catch a transposition that happens to
+    // produce a valid checksum. Pin the resulting script to the hash that was
+    // derived independently from the premine key's pubkey.
+    if (HexStr(script) != Consensus::PREMINE_SCRIPT_HEX) {
+        throw std::runtime_error(
+            "The premine script derived from Consensus::PREMINE_ADDRESS does not match "
+            "Consensus::PREMINE_SCRIPT_HEX; one of the two was edited without the other");
+    }
+    return script;
 }
 
 void UpdateNetworkUpgradeParameters(Consensus::UpgradeIndex idx, int nActivationHeight)

@@ -348,7 +348,7 @@ static_assert(INITIAL_BLOCK_SUBSIDY <= MAX_MONEY, "a single block's subsidy must
 
 /**
  * ===========================================================================
- * ANONCOIN PREMINE -- PATCH POINT: replace PREMINE_ADDRESS before relaunch.
+ * ANONCOIN PREMINE
  * ===========================================================================
  *
  * The block at PREMINE_HEIGHT must pay PREMINE_AMOUNT to PREMINE_ADDRESS, in
@@ -360,12 +360,22 @@ static_assert(INITIAL_BLOCK_SUBSIDY <= MAX_MONEY, "a single block's subsidy must
  * = 1,000,250,000 ANON.
  */
 /**
- * PLACEHOLDER -- to be replaced before relaunch. This is a real, correctly
- * encoded Anoncoin "a1" (P2PKH) address so that decoding and validation work,
- * but nobody holds its key. Swap in the final premine destination here; it is
- * the only place the destination appears.
+ * The premine destination. Generated 2026-12-04 on a throwaway, peerless
+ * zcashd instance; the key was exported and the server-side copy shredded, so
+ * the only copy lives offline. Its P2PKH script is
+ * 76a914f8879b91cc1802a5f7db7b033c80052f12ae272e88ac, i.e. HASH160
+ * f8879b91cc1802a5f7db7b033c80052f12ae272e, verified by recomputing
+ * RIPEMD160(SHA256(pubkey)) independently of the address encoding.
  */
-static const char* const PREMINE_ADDRESS = "a1TCtzoUyoxKkwLfvnCk8EfsBWbdKsp4bzF";
+static const char* const PREMINE_ADDRESS = "a1WTSvK6kjco92Hvm1E2VuGzQkFx3iAD4oS";
+/**
+ * The P2PKH script PREMINE_ADDRESS must produce. Cross-checked against the
+ * address in CChainParams::GetPremineScript so that editing one without the
+ * other, or mistyping the address into something that still decodes, aborts
+ * instead of quietly paying the premine somewhere else.
+ */
+static const char* const PREMINE_SCRIPT_HEX =
+    "76a914f8879b91cc1802a5f7db7b033c80052f12ae272e88ac";
 /** Total premine, paid in full at PREMINE_HEIGHT. */
 static const CAmount PREMINE_AMOUNT = 1000000000LL * COIN;
 /** The premine is paid by the block at this height, i.e. the first mined block. */
