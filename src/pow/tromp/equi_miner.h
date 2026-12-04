@@ -734,7 +734,10 @@ bool equihash_solve(
   incrementRuns();
 
   // Decompress solution indices and pass to checkSolution.
-  for (size_t s = 0; s < std::min(MAXSOLS, eq.nsols); s++) {
+  // Read nsols into a plain u32 first: under EQUIHASH_TROMP_ATOMIC it is an
+  // atomic, and std::min cannot deduce one type from the two.
+  const u32 nsols = eq.nsols;
+  for (u32 s = 0; s < std::min(MAXSOLS, nsols); s++) {
     std::vector<uint32_t> index_vector(PROOFSIZE);
     for (size_t i = 0; i < PROOFSIZE; i++) {
       index_vector[i] = eq.sols[s][i];
