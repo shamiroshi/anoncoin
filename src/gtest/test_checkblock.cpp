@@ -226,6 +226,13 @@ protected:
     CMutableTransaction GetFirstBlockCoinbaseTx() {
         CMutableTransaction mtx;
 
+        // Every network upgrade is active from genesis on every Anoncoin
+        // network, so a Sprout-version transaction is never valid. Tests that
+        // want to exercise a particular transaction version override these.
+        mtx.fOverwintered = true;
+        mtx.nVersion = SAPLING_TX_VERSION;
+        mtx.nVersionGroupId = SAPLING_VERSION_GROUP_ID;
+
         // No inputs.
         mtx.vin.resize(1);
         mtx.vin[0].prevout.SetNull();
@@ -331,27 +338,23 @@ TEST_F(ContextualCheckBlockTest, BadCoinbaseHeight) {
 // miner would prefer.
 TEST_F(ContextualCheckBlockTest, PremineRequiredAtHeightOne) {
     CMutableTransaction base = GetFirstBlockCoinbaseTx();
-    base.fOverwintered = false;
-    base.nVersion = 1;
 
     CBlock prev;
     CBlockIndex indexPrev {prev};
     indexPrev.nHeight = 0;
 
-    // fCheckTransactions is false throughout: these cases are about the
-    // block-level premine rule, not about transaction versioning.
     auto ExpectAccepted = [&](const CMutableTransaction& mtx) {
         CBlock block;
         block.vtx.push_back(CTransaction(mtx));
         MockCValidationState state;
-        EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), &indexPrev, false));
+        EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), &indexPrev, true));
     };
     auto ExpectRejected = [&](const CMutableTransaction& mtx) {
         CBlock block;
         block.vtx.push_back(CTransaction(mtx));
         MockCValidationState state;
         EXPECT_CALL(state, DoS(100, false, REJECT_INVALID, "cb-premine-mismatch", BodyCorruption::Default, "")).Times(1);
-        EXPECT_FALSE(ContextualCheckBlock(block, state, Params(), &indexPrev, false));
+        EXPECT_FALSE(ContextualCheckBlock(block, state, Params(), &indexPrev, true));
     };
 
     {
@@ -398,8 +401,6 @@ TEST_F(ContextualCheckBlockTest, PremineRequiredAtHeightOne) {
 // Heights other than Consensus::PREMINE_HEIGHT are not asked for the premine.
 TEST_F(ContextualCheckBlockTest, NoPremineAfterHeightOne) {
     CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
-    mtx.fOverwintered = false;
-    mtx.nVersion = 1;
     mtx.vin[0].scriptSig = CScript() << 2 << OP_0;
     mtx.nExpiryHeight = 2;
     mtx.vout.resize(1);
@@ -412,25 +413,19 @@ TEST_F(ContextualCheckBlockTest, NoPremineAfterHeightOne) {
     indexPrev.nHeight = 1;
 
     MockCValidationState state;
-    EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), &indexPrev, false));
+    EXPECT_TRUE(ContextualCheckBlock(block, state, Params(), &indexPrev, true));
 }
 
 // TEST PLAN: first, check that each ruleset accepts its own transaction type.
 // Currently (May 2018) this means we'll test Sprout-Sprout,
 // Overwinter-Overwinter, and Sapling-Sapling.
 
-// Test block evaluated under Sprout rules will accept Sprout transactions.
-// This test assumes that mainnet Overwinter activation is at least height 2.
-TEST_F(ContextualCheckBlockTest, BlockSproutRulesAcceptSproutTx) {
-    CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
-
-    // Make it a Sprout transaction w/o JoinSplits
-    mtx.fOverwintered = false;
-    mtx.nVersion = 1;
-
-    SCOPED_TRACE("BlockSproutRulesAcceptSproutTx");
-    ExpectValidBlockFromTx(CTransaction(mtx));
-}
+// Upstream's BlockSproutRulesAcceptSproutTx belongs here, but it assumes
+// mainnet activates Overwinter at height 2 or later so that there is a window
+// of blocks judged by Sprout rules. Anoncoin activates every upgrade at
+// genesis, so no such window exists and a Sprout-version transaction is
+// invalid at every height. The rule it would check is covered from the other
+// side by BlockOverwinterRulesRejectOtherTx.
 
 
 // Test block evaluated under Overwinter rules will accept Overwinter transactions.
@@ -501,32 +496,9 @@ TEST_F(ContextualCheckBlockTest, BlockBlossomRulesAcceptBlossomTx) {
 // TODO: Change the testing approach to not require O(branches * versions) code.
 
 
-// Test that a block evaluated under Sprout rules cannot contain non-Sprout
-// transactions which require Overwinter to be active.  This test assumes that
-// mainnet Overwinter activation is at least height 2.
-TEST_F(ContextualCheckBlockTest, BlockSproutRulesRejectOtherTx) {
-    CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
-
-    // Make it an Overwinter transaction
-    mtx.fOverwintered = true;
-    mtx.nVersion = OVERWINTER_TX_VERSION;
-    mtx.nVersionGroupId = OVERWINTER_VERSION_GROUP_ID;
-
-    {
-        SCOPED_TRACE("BlockSproutRulesRejectOverwinterTx");
-        ExpectInvalidBlockFromTx(CTransaction(mtx), 100, "tx-overwinter-not-active");
-    }
-
-    // Make it a Sapling transaction
-    mtx.fOverwintered = true;
-    mtx.nVersion = SAPLING_TX_VERSION;
-    mtx.nVersionGroupId = SAPLING_VERSION_GROUP_ID;
-
-    {
-        SCOPED_TRACE("BlockSproutRulesRejectSaplingTx");
-        ExpectInvalidBlockFromTx(CTransaction(mtx), 100, "tx-overwinter-not-active");
-    }
-};
+// Upstream's BlockSproutRulesRejectOtherTx is omitted for the same reason as
+// BlockSproutRulesAcceptSproutTx above: Anoncoin has no range of blocks judged
+// by Sprout rules, so "tx-overwinter-not-active" is unreachable.
 
 
 // Test block evaluated under Overwinter rules cannot contain non-Overwinter
@@ -538,6 +510,7 @@ TEST_F(ContextualCheckBlockTest, BlockOverwinterRulesRejectOtherTx) {
     CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
 
     // Set the version to Sprout+JoinSplit (but nJoinSplit will be 0).
+    mtx.fOverwintered = false;
     mtx.nVersion = 2;
 
     {
@@ -566,6 +539,7 @@ TEST_F(ContextualCheckBlockTest, BlockSaplingRulesRejectOtherTx) {
     CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
 
     // Set the version to Sprout+JoinSplit (but nJoinSplit will be 0).
+    mtx.fOverwintered = false;
     mtx.nVersion = 2;
 
     {
@@ -595,6 +569,7 @@ TEST_F(ContextualCheckBlockTest, BlockBlossomRulesRejectOtherTx) {
     CMutableTransaction mtx = GetFirstBlockCoinbaseTx();
 
     // Set the version to Sprout+JoinSplit (but nJoinSplit will be 0).
+    mtx.fOverwintered = false;
     mtx.nVersion = 2;
 
     {
