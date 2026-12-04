@@ -5153,26 +5153,36 @@ static bool ComputePoolDeltas(
     CAmount& orchardValue,
     CAmount& lockboxValue)
 {
-    sproutValue = 0;
-    saplingValue = 0;
-    orchardValue = 0;
+    // The running sums are accumulated in int128_t rather than CAmount. A single
+    // in-range value may be as large as MAX_MONEY, and MAX_MONEY is large enough
+    // that adding two of them overflows int64 — so a CAmount accumulator could
+    // wrap before MoneyDeltaRange ever saw the result, which is undefined
+    // behaviour and would let an out-of-range block through. int128_t cannot
+    // overflow here: a block holds far fewer than 2^45 values.
+    int128_t sprout {0};
+    int128_t sapling {0};
+    int128_t orchard {0};
+    int128_t lockbox {0};
+
+    auto inDeltaRange = [](const int128_t& value) {
+        return value >= -int128_t {MAX_MONEY} && value <= int128_t {MAX_MONEY};
+    };
 
     // Each lockbox disbursement produces a negative change to the lockbox value.
     // Each lockbox funding stream produces a positive change to the lockbox value.
-    lockboxValue = 0;
     for (auto disbursement : chainparams.GetConsensus().GetLockboxDisbursementsForHeight(nHeight)) {
-        lockboxValue -= disbursement.GetAmount();
-        if (!MoneyDeltaRange(lockboxValue)) {
-            return error("%s: lockbox value delta out of range: %d at height %d.%s", __func__,
-                lockboxValue, nHeight, corruptionHint);
+        lockbox -= disbursement.GetAmount();
+        if (!inDeltaRange(lockbox)) {
+            return error("%s: lockbox value delta out of range at height %d.%s", __func__,
+                nHeight, corruptionHint);
         }
     }
     for (auto elem : chainparams.GetConsensus().GetActiveFundingStreamElements(nHeight)) {
         if (std::holds_alternative<Consensus::Lockbox>(elem.first)) {
-            lockboxValue += elem.second;
-            if (!MoneyDeltaRange(lockboxValue)) {
-                return error("%s: lockbox value delta out of range: %d at height %d.%s", __func__,
-                    lockboxValue, nHeight, corruptionHint);
+            lockbox += elem.second;
+            if (!inDeltaRange(lockbox)) {
+                return error("%s: lockbox value delta out of range at height %d.%s", __func__,
+                    nHeight, corruptionHint);
             }
         }
     }
@@ -5182,32 +5192,38 @@ static bool ComputePoolDeltas(
         // and adds it to the Sapling value pool. Positive valueBalanceSapling "gives"
         // money to the transparent value pool, removing from the Sapling value
         // pool. So we invert the sign here.
-        saplingValue -= tx.GetValueBalanceSapling();
-        if (!MoneyDeltaRange(saplingValue)) {
-            return error("%s: sapling value delta out of range: %d at height %d.%s", __func__,
-                saplingValue, nHeight, corruptionHint);
+        sapling -= tx.GetValueBalanceSapling();
+        if (!inDeltaRange(sapling)) {
+            return error("%s: sapling value delta out of range at height %d.%s", __func__,
+                nHeight, corruptionHint);
         }
 
         // valueBalanceOrchard behaves the same way as valueBalanceSapling.
-        orchardValue -= tx.GetOrchardBundle().GetValueBalance();
-        if (!MoneyDeltaRange(orchardValue)) {
-            return error("%s: orchard value delta out of range: %d at height %d.%s", __func__,
-                orchardValue, nHeight, corruptionHint);
+        orchard -= tx.GetOrchardBundle().GetValueBalance();
+        if (!inDeltaRange(orchard)) {
+            return error("%s: orchard value delta out of range at height %d.%s", __func__,
+                nHeight, corruptionHint);
         }
 
         for (const auto& js : tx.vJoinSplit) {
-            sproutValue += js.vpub_old;
-            if (!MoneyDeltaRange(sproutValue)) {
-                return error("%s: sprout value delta out of range: %d at height %d.%s", __func__,
-                    sproutValue, nHeight, corruptionHint);
+            sprout += js.vpub_old;
+            if (!inDeltaRange(sprout)) {
+                return error("%s: sprout value delta out of range at height %d.%s", __func__,
+                    nHeight, corruptionHint);
             }
-            sproutValue -= js.vpub_new;
-            if (!MoneyDeltaRange(sproutValue)) {
-                return error("%s: sprout value delta out of range: %d at height %d.%s", __func__,
-                    sproutValue, nHeight, corruptionHint);
+            sprout -= js.vpub_new;
+            if (!inDeltaRange(sprout)) {
+                return error("%s: sprout value delta out of range at height %d.%s", __func__,
+                    nHeight, corruptionHint);
             }
         }
     }
+
+    // Every running sum passed inDeltaRange, so each fits in a CAmount.
+    sproutValue = static_cast<CAmount>(sprout);
+    saplingValue = static_cast<CAmount>(sapling);
+    orchardValue = static_cast<CAmount>(orchard);
+    lockboxValue = static_cast<CAmount>(lockbox);
 
     return true;
 }

@@ -318,7 +318,11 @@ TEST(ChecktransactionTests, BadTxnsTxouttotalToolargeOutputs) {
     mtx.vout[0].nValue = MAX_MONEY;
     mtx.vout[1].nValue = 1;
 
-    CTransaction tx(mtx);
+    // librustzcash refuses to parse an output above its own money bound of
+    // Consensus::MAX_TRANSPARENT_OUTPUT, which is far below our MAX_MONEY, so
+    // the round trip in CTransaction's constructor would throw before the C++
+    // check under test ever ran.
+    UNSAFE_CTransaction tx(mtx);
 
     MockCValidationState state;
     EXPECT_CALL(state, DoS(100, false, REJECT_INVALID, "bad-txns-txouttotal-toolarge", BodyCorruption::Default, "")).Times(1);
@@ -341,10 +345,16 @@ TEST(ChecktransactionTests, ValueBalanceNonZero) {
 
 TEST(ChecktransactionTests, ValueBalanceOverflowsTotal) {
     CMutableTransaction mtx = GetValidTransaction(NetworkUpgradeInfo[Consensus::UPGRADE_SAPLING].nBranchId);
-    mtx.vout[0].nValue = 1;
-    mtx.saplingBundle = sapling::test_only_invalid_bundle(1, 0, -MAX_MONEY);
 
-    CTransaction tx(mtx);
+    // A Sapling value balance is a librustzcash ZatBalance, which cannot hold
+    // more than Consensus::MAX_TRANSPARENT_OUTPUT and so can never on its own
+    // carry a transaction past our MAX_MONEY. The transparent output supplies
+    // the bulk and the value balance tips it over, which is what exercises the
+    // "sapling contributes to nValueOut" arm of the check.
+    mtx.vout[0].nValue = MAX_MONEY - 1;
+    mtx.saplingBundle = sapling::test_only_invalid_bundle(1, 0, -2);
+
+    UNSAFE_CTransaction tx(mtx);
 
     MockCValidationState state;
     EXPECT_CALL(state, DoS(100, false, REJECT_INVALID, "bad-txns-txouttotal-toolarge", BodyCorruption::Default, "")).Times(1);
@@ -859,7 +869,10 @@ TEST(ChecktransactionTests, SaplingSproutInputSumsTooLarge) {
 
     mtx.saplingBundle = sapling::test_only_invalid_bundle(1, 0, 0);
 
-    mtx.vJoinSplit[0].vpub_new = (MAX_MONEY / 2) + 10;
+    // A Sapling value balance is a librustzcash ZatBalance and so is capped at
+    // Consensus::MAX_TRANSPARENT_OUTPUT, well below MAX_MONEY. The Sprout side
+    // carries the bulk of the input total and the value balance tips it over.
+    mtx.vJoinSplit[0].vpub_new = MAX_MONEY - 1;
 
     {
         UNSAFE_CTransaction tx(mtx);
@@ -867,7 +880,7 @@ TEST(ChecktransactionTests, SaplingSproutInputSumsTooLarge) {
         EXPECT_TRUE(CheckTransactionWithoutProofVerification(tx, state));
     }
 
-    mtx.saplingBundle = sapling::test_only_invalid_bundle(1, 0, (MAX_MONEY / 2) + 10);
+    mtx.saplingBundle = sapling::test_only_invalid_bundle(1, 0, 2);
 
     {
         UNSAFE_CTransaction tx(mtx);
