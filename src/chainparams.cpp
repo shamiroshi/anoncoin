@@ -16,11 +16,11 @@
 #include "tinyformat.h"
 #include "util/system.h"
 #include "util/strencodings.h"
-#include "util/time.h"
 
 #include <assert.h>
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <limits>
 #include <optional>
@@ -122,7 +122,13 @@ static void MineGenesisBlock(CBlock& genesis, unsigned int n, unsigned int k, co
     printf("nonces:   start %u, stride %u\n", start, stride);
     fflush(stdout);
 
-    const int64_t began = GetTimeMillis();
+    // steady_clock, not GetTimeMillis(): this runs during static
+    // initialisation of the CChainParams globals, before zcashd's clock object
+    // has been constructed, and calling into it here dereferences null.
+    const auto began = std::chrono::steady_clock::now();
+    const auto elapsedSecs = [&began]() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    };
     uint64_t runs = 0;
     uint64_t solutions = 0;
 
@@ -168,14 +174,13 @@ static void MineGenesisBlock(CBlock& genesis, unsigned int n, unsigned int k, co
             printf("hash      = uint256S(\"0x%s\")\n", genesis.GetHash().GetHex().c_str());
             printf("merkle    = uint256S(\"0x%s\")\n", genesis.hashMerkleRoot.GetHex().c_str());
             printf("found after %llu runs, %llu solutions, %.0fs\n",
-                   (unsigned long long)runs, (unsigned long long)solutions,
-                   (GetTimeMillis() - began) / 1000.0);
+                   (unsigned long long)runs, (unsigned long long)solutions, elapsedSecs());
             fflush(stdout);
             return;
         }
 
         if (runs % 25 == 0) {
-            const double secs = std::max(1.0, (GetTimeMillis() - began) / 1000.0);
+            const double secs = std::max(1.0, elapsedSecs());
             printf("  %llu runs, %llu solutions, %.2f runs/s, at nonce %u\n",
                    (unsigned long long)runs, (unsigned long long)solutions, runs / secs, nNonce);
             fflush(stdout);
