@@ -849,6 +849,13 @@ void static BitcoinMiner(const CChainParams& chainparams)
 
     std::string solver = GetArg("-equihashsolver", "default");
     assert(solver == "tromp" || solver == "default");
+    // The tromp solver is compiled for fixed WN/WK (see pow/tromp/equi.h) and
+    // would emit solutions that fail consensus under any other parameters.
+    if (solver == "tromp" && !(n == WN && k == WK)) {
+        throw std::runtime_error(
+            strprintf("The tromp solver only supports Equihash<%d,%d>; this chain uses Equihash<%u,%u>. "
+                      "Use -equihashsolver=default.", WN, WK, n, k));
+    }
     LogPrint("pow", "Using Equihash solver \"%s\" with n = %u, k = %u\n", solver, n, k);
 
     std::mutex m_cs;
